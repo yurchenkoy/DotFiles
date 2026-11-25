@@ -5,7 +5,8 @@
 --
 --   clangd       Espressif's esp-clangd from ~/.espressif, with the project's build/
 --                compile database; files inside ESP-IDF reuse the project's client.
---   <leader>i…   idf.py build / flash / monitor / menuconfig / reconfigure / openocd
+--   <leader>i…   idf.py build / flash / monitor / menuconfig / reconfigure / openocd,
+--                and a project's own console log (see console())
 --   <leader>dc   "ESP32-P4 (OpenOCD)": attach GDB (DAP mode) to a running OpenOCD
 --
 -- flash, monitor, openocd and the debug attach reset or halt the board.
@@ -219,6 +220,25 @@ end
 -- them, so the monitor's terminal passes them through; leave it with Esc Esc first.
 local monitor_win = { win = { keys = { nav_h = false, nav_j = false, nav_k = false, nav_l = false } } }
 
+-- A project's own console in place of the monitor: an executable file `idf-console` in the
+-- project root or a directory above it, which knows its board and port and where it logs.
+-- Its window stays when it ends, so its last lines can still be read.
+---@param args? string[]
+local function console(args)
+  local root = idf_root() or vim.uv.cwd()
+  local script = vim.fs.find("idf-console", { upward = true, path = root, type = "file" })[1]
+  if not script then
+    vim.notify("No idf-console file in " .. root .. " or above it", vim.log.levels.WARN)
+    return
+  end
+  if last.console and last.console:buf_valid() then
+    last.console:close()
+  end
+  local opts = { cwd = root, auto_close = false, win = { position = "bottom", height = 0.35 } }
+  last.console =
+    Snacks.terminal.open(vim.list_extend({ script }, args or {}), vim.tbl_deep_extend("force", opts, monitor_win))
+end
+
 ------------------------------------------------------------------------------
 -- GDB (DAP mode) over OpenOCD
 ------------------------------------------------------------------------------
@@ -410,6 +430,8 @@ return {
       { "<leader>if", function() idf("flash", { "flash" }) end, desc = "Flash (resets board)" },
       { "<leader>im", function() idf("monitor", { "monitor" }, monitor_win) end, desc = "Monitor (Ctrl-] quits)" },
       { "<leader>iF", function() idf("flash", { "flash", "monitor" }, monitor_win) end, desc = "Flash + Monitor" },
+      { "<leader>il", function() console() end, desc = "Console log (project's idf-console)" },
+      { "<leader>iL", function() console({ "--flash" }) end, desc = "Flash + Console log" },
       { "<leader>ic", function() idf("menuconfig", { "menuconfig" }, { win = { position = "float", width = 0.9, height = 0.9 } }) end, desc = "Menuconfig" },
       { "<leader>ir", function() idf("reconfigure", { "reconfigure" }, { interactive = false }) end, desc = "Reconfigure" },
       { "<leader>io", openocd, desc = "OpenOCD (toggle; halts CPU)" },
