@@ -58,6 +58,13 @@ hl.config({
 
 	misc = {},
 
+	-- Hyprland 0.57 offers HDR to any fullscreen surface; Chromium accepts, so every
+	-- fullscreen toggle modesets the monitor and nvidia 620 stalls on the flip.
+	-- Revisit once hyprwm/Hyprland#16976 (opt-in auto HDR) is released.
+	render = {
+		cm_auto_hdr = 0,
+	},
+
 	animations = {
 		enabled = true,
 	},
