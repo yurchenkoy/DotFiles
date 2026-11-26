@@ -11,6 +11,7 @@ immediately. One repo provisions either machine after a reinstall or on new hard
 | starship / fsh / nvim | both | `~/.config/...` (common) |
 | zsh | both | `~/.zshrc` → sources `~/.config/zsh/{os,common}.zsh` |
 | ghostty | both | mac: `~/Library/Application Support/com.mitchellh.ghostty/`, linux: `~/.config/ghostty/` |
+| rex | both | `~/.config/rex/` (dir; `init.lua` + anything it `require`s) |
 | git | both | `~/.config/git/config` (shared); `~/.gitconfig` is per-machine, untracked — gh writes there |
 | karabiner / aerospace / alfred | macOS | `~/.config/...`, `~/Library/...` |
 | xremap | Linux | `~/.config/...` |

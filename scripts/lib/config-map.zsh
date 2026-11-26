@@ -28,6 +28,8 @@ typeset -ga DOTFILES_RECORDS=(
   "fsh|both|file|configs/common/fsh/tokyodark.ini|$HOME/.config/fsh/tokyodark.ini|$HOME/.config/fsh/tokyodark.ini"
   # clangd user config: rules for ESP-IDF sources under ~/.espressif (esp-idf.lua in nvim)
   "clangd|both|file|configs/common/clangd/config.yaml|$HOME/Library/Preferences/clangd/config.yaml|$HOME/.config/clangd/config.yaml"
+  # Rex terminal config (Lua); dir-linked so files init.lua require()s stay in the repo
+  "rex|both|dir|configs/common/rex|$HOME/.config/rex|$HOME/.config/rex"
   # linked, so the plugin manager's lazy-lock.json lands in the repo (tracked, wanted)
   "nvim|both|dir|configs/common/nvim|$HOME/.config/nvim|$HOME/.config/nvim"
   # --- os fragments ---
