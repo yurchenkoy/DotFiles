@@ -94,6 +94,11 @@ const PROMPT_ROWS = 200
 // and isn't (a braille pattern with no dots): Neovim shows the terminal from the row
 // after the last of them (MARK in lua/claude_reader/window.lua).
 const MARK = '\u2800'
+// The spinner's row starts with this (a no-break space, drawn as a space): Neovim
+// shows the prompt from there while Claude works, and from the box's top edge while
+// it doesn't. The rows above it, which no component stands for (a slash command's
+// echo and "⎿" result, "Interrupted"), are the conversation's to show.
+const SPIN = '\u00a0'
 
 // How often the agents are looked at while there are some: their rows say what each
 // is doing and for how long.
@@ -584,6 +589,12 @@ export const register: Register = on => {
     if ((await livePath($)) === undefined) return next(e)
     const { Box, Text } = $.ui.resolve(e)
     return isClassic(e) ? Text({ children: MARK }) : Box({ height: PROMPT_ROWS })
+  })
+  // (In the classic layout: see SPIN.)
+  on('ui.render', { surface: 'terminal', component: 'Spinner' }, async ($, e, next) => {
+    if ((await livePath($)) === undefined || !isClassic(e)) return next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    return Box({ flexDirection: 'row', children: [Text({ children: SPIN }), await next(e)] })
   })
   // No "Tip: ..." under the spinner.
   on('ui.tip', async ($, e, next) => ((await livePath($)) === undefined ? next(e) : { id: null }))

@@ -62,6 +62,10 @@ return {
     "MeanderingProgrammer/render-markdown.nvim",
     optional = true,
     ft = { "claudereader" },
+    -- A code block's fence lines drawn as thin edges, not hidden: in your own prompts,
+    -- whose lines the reader tints, nothing else would show where a block ends, and
+    -- the line after it would read as code.
+    opts = { overrides = { filetype = { claudereader = { code = { border = "thin" } } } } },
   },
   {
     -- The reader puts tool calls in ```tools blocks; render-markdown labels a code block

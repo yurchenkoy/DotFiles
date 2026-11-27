@@ -57,6 +57,9 @@ local OVER = 2
 -- The rows the mod draws in place of a prompt or a reply (MARK in the mod): one that
 -- looks empty and holds a braille pattern with no dots.
 local MARK = "\226\160\128"
+-- The start of the spinner's row (SPIN in the mod: a no-break space), and the start
+-- of the line over Claude Code's prompt box.
+local SPIN, EDGE = "\194\160", ("─"):rep(8)
 -- How long the prompt has to be smaller before its window is: Claude Code takes its
 -- spinner or a dialog away and draws the next thing a moment later.
 local SHRINK_MS = 200
@@ -266,6 +269,25 @@ local function gauge(s)
   while first <= last and not lines[first]:find("%S") do
     first = first + 1
   end
+  -- Of what follows the mark, the prompt starts at the spinner (its row starts with
+  -- SPIN) or else at the box's top edge, where there is one. Rows above those are
+  -- what no component of Claude Code stands for, which the mod can't mark: a slash
+  -- command's echo and its "⎿" result, "Interrupted". The conversation has them.
+  -- (A dialog or a panel in place of the box keeps all its rows.)
+  local live
+  for i = first, last do
+    if vim.startswith(lines[i], SPIN) then
+      live = i
+      break
+    end
+  end
+  for i = first, live and 0 or last do
+    if lines[i]:find("^" .. EDGE) then
+      live = i
+      break
+    end
+  end
+  first = live or first
   return {
     rows = last - first + 2,
     over = mark and math.min(first - mark, 4 * OVER) or OVER,
@@ -498,6 +520,8 @@ local function arrange(s, sizes)
     end
   end
   local conv, draft = M.conversation(s), M.drafting(s)
+  -- (In Rex the pane fills its window while the draft is on screen.)
+  require("claude_reader.rex").drafting(draft ~= nil)
   local above = draft or conv
   local term = M.prompt(s)
   -- (Closed on this tab page: one that went with its tab page wasn't closed as such.)
@@ -796,6 +820,7 @@ function M.dismiss(s)
   end
   shut(s)
   s.back = nil
+  require("claude_reader.rex").drafting(false)
 end
 
 -- Go to where prompts are typed: the Claude prompt, in terminal mode, or the draft

@@ -471,11 +471,14 @@ test('the transcript rows are drawn as nothing in the terminal, and only there',
   const baked = { word: 'Baked', durationMs: 3000 }
   const took = { surface: 'terminal', component: 'TurnDuration', requestId: 'd1', props: baked } as const
   expect(JSON.stringify(await $.ui.render({ ...took, viewport: classic }))).not.toContain('\u2800')
-  // The spinner is not a transcript row.
+  // The spinner is not a transcript row. In the classic layout its row starts with the
+  // no-break space Neovim shows the prompt from; fullscreen it is as drawn.
   const spinner = { word: 'Baking', message: null, suffix: '…', mode: 'responding' } as const
-  expect(
-    await $.ui.render({ surface: 'terminal', component: 'Spinner', requestId: 's', props: spinner }),
-  ).toMatchObject({ type: 'Text' })
+  const spin = { surface: 'terminal', component: 'Spinner', requestId: 's', props: spinner } as const
+  const marked = await $.ui.render({ ...spin, viewport: classic })
+  expect(marked).toMatchObject({ type: 'Box', children: [{ type: 'Text', children: ['\u00a0'] }, { type: 'Text' }] })
+  expect(JSON.stringify(marked)).not.toContain('\u2800')
+  expect(await $.ui.render({ ...spin, viewport: fullscreen })).toMatchObject({ type: 'Text' })
 })
 
 test('a command still running after a moment has a panel open', async ($, on) => {

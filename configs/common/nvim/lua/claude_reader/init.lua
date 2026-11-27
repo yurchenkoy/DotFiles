@@ -272,6 +272,13 @@ function M.setup()
       end
     end,
   })
+  -- (In Rex: a pane zoomed for the draft goes back, see rex.lua.)
+  api.nvim_create_autocmd("VimLeavePre", {
+    group = group,
+    callback = function()
+      require("claude_reader.rex").leave()
+    end,
+  })
 
   -- A saved session can't hold Claude's buffers: it would list the reader and the
   -- draft as files to open and save their windows empty. persistence.nvim saves one
