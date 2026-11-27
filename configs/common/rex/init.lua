@@ -19,3 +19,7 @@ rex.bind("cmd+shift+l", "pane.move.right")
 
 -- Open the "Move Pane to Tab…" picker
 rex.bind("cmd+shift+m", "pane.move_to_tab")
+
+-- Zoom (fullscreen) the focused pane: cmd+shift+f instead of cmd+shift+enter
+rex.unbind("cmd+shift+enter")
+rex.bind("cmd+shift+f", "pane.zoom")
