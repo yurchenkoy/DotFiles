@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import type { On, PromptChangeInput, TurnStepChunk } from 'claude-code'
+import type { AgentInfo, On, PromptChangeInput, TurnStepChunk } from 'claude-code'
 
 const FILE = '/tmp/live.json'
 
@@ -19,6 +19,8 @@ function world(
   ],
 ) {
   const writes: { path: string; live: any }[] = []
+  // What a tool call comes to: at once, unless the test has it take its time.
+  let run: (tool: string) => { result: string } | Promise<{ result: string }> = () => ({ result: 'ok' })
   mock.env(on, env)
   on('fs.write', (_$, e) => {
     writes.push({ path: e.path, live: JSON.parse(e.text) })
@@ -27,7 +29,7 @@ function world(
   on('classic.SessionStart', () => ({}))
   on('classic.PermissionRequest', () => ({}))
   on('tool.check', () => ({ decision: 'ask' }))
-  on('tool.run', () => ({ result: 'ok' }))
+  on('tool.run', (_$, e) => run(String(e.tool)))
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_$, e) => ({ text: e.answer }))
   on('turn.step', async function* (_$, e) {
@@ -37,7 +39,13 @@ function world(
     }
     return { turnId: e.turnId, index: e.index, answer: 'Hello there.', toolUses: [], stopReason: 'tool_use', usage: null }
   })
-  return { writes, last: () => writes[writes.length - 1]!.live }
+  return {
+    writes,
+    last: () => writes[writes.length - 1]!.live,
+    runTools: (how: typeof run) => {
+      run = how
+    },
+  }
 }
 
 const step = { index: 0, model: 'test', messageCount: 1 }
@@ -49,6 +57,47 @@ function change($: unknown, text: string, kind: 'history' | 'clear' | 'engine'):
   return ($ as { prompt: { change(e: PromptChangeInput): Promise<unknown> } }).prompt.change(e)
 }
 const done = { answer: 'Hello there.', durationMs: 1, isAborted: false, reason: 'answer' } as const
+
+// An agent as `$.agent.list()` gives it, just started.
+function agent(id: string, over: { status?: AgentInfo['status']; name?: string; label?: string } = {}): AgentInfo {
+  const info: AgentInfo = {
+    id,
+    description: `task ${id}`,
+    type: 'general-purpose',
+    status: over.status ?? 'running',
+    kind: 'local_agent',
+    taskStatus: 'running',
+    label: over.label ?? `task ${id}`,
+    startTime: Date.now(),
+    cwd: '/',
+    tokenCount: 0,
+    tokenSamples: [],
+    hasRow: true,
+  }
+  if (over.name !== undefined) info.name = over.name
+  return info
+}
+const spawn = {
+  tool_use_id: 'toolu_a',
+  prompt: 'look',
+  description: 'look',
+  subagentType: 'general-purpose',
+  provider: { plugin: 'engine', tier: 'core' },
+  parentModel: 'test',
+  background: true,
+  fork: false,
+} as const
+// What the terminal says of its layout with every drawing.
+const fullscreen = { columns: 80, rows: 10, isFullscreen: true } as const
+const classic = { columns: 80, rows: 7, isFullscreen: false } as const
+const underlay = (rows: number) =>
+  ({
+    surface: 'terminal',
+    component: 'Underlay',
+    requestId: 'site:underlay',
+    plugin: 'nvim-reader',
+    props: { columns: 80, rows, isWorking: false, view: {} },
+  }) as const
 
 test('mirrors the transcript path, the turn state and the streamed text', async ($, on) => {
   const { writes, last } = world(on)
@@ -117,6 +166,163 @@ test('a prompt for a call tool.check did not name ends with the next call that r
   expect(last()).toMatchObject({ state: 'permission' })
   await $.tool.run({ tool: 'Bash', command: 'ls', tool_use_id: 'toolu_9' })
   expect(last()).toMatchObject({ state: 'running' })
+})
+
+test('the tool the main conversation is running, for as long as it runs', async ($, on) => {
+  const { last, runTools } = world(on)
+  // Calls that take their time: `reached` says one has got past the mod's hook.
+  const finish: Record<string, () => void> = {}
+  let reached = () => {}
+  const reach = () => new Promise<void>(yes => (reached = yes))
+  runTools(
+    tool =>
+      new Promise(done => {
+        finish[tool] = () => done({ result: 'ok' })
+        reached()
+      }),
+  )
+  await $.classic.SessionStart({ source: 'startup', transcript_path: '/t/one.jsonl' })
+  await $.turn.start({ text: 'look around', turnId: 't1' })
+  expect(last()).toMatchObject({ state: 'running', tool: '' })
+
+  let running = reach()
+  const bash = $.tool.run({ tool: 'Bash', command: 'ls', tool_use_id: 'toolu_1' })
+  await running
+  expect(last()).toMatchObject({ state: 'running', tool: 'Bash' })
+  // Of two at once it is the later one; a subagent's call is not the conversation's.
+  running = reach()
+  const read = $.tool.run({ tool: 'Read', file_path: '/x', tool_use_id: 'toolu_2' })
+  await running
+  expect(last()).toMatchObject({ tool: 'Read' })
+  running = reach()
+  const inner = $.tool.run({ tool: 'Grep', pattern: 'x', tool_use_id: 'toolu_3', agentId: 'a1' })
+  await running
+  expect(last()).toMatchObject({ tool: 'Read' })
+  finish.Grep!()
+  await inner
+  finish.Read!()
+  await read
+  expect(last()).toMatchObject({ tool: 'Bash' })
+  finish.Bash!()
+  await bash
+  expect(last()).toMatchObject({ state: 'running', tool: '' })
+
+  // A call the turn's end overtakes (an interrupt) doesn't stay.
+  running = reach()
+  void $.tool.run({ tool: 'Bash', command: 'sleep 9', tool_use_id: 'toolu_4' })
+  await running
+  expect(last()).toMatchObject({ tool: 'Bash' })
+  await $.turn.complete({ ...done, turnId: 't1' })
+  expect(last()).toMatchObject({ state: 'idle', tool: '' })
+})
+
+test('the agents at work are counted, and listed in the rows over the prompt box', async ($, on) => {
+  const { last } = world(on)
+  mock.clock(on)
+  let agents: AgentInfo[] = []
+  on('agent.list', () => ({ value: agents }))
+  on('agent.spawn', () => ({ agentId: 'a1', model: 'test' }))
+  // (The engine's own row for an agent says whether it was asked to leave it out.)
+  on('ui.render', ($, e) =>
+    $.ui.resolve(e).Text({ children: e.component === 'AgentRow' ? `hidden: ${String(e.props.isHidden)}` : 'engine' }),
+  )
+  await $.classic.SessionStart({ source: 'startup', transcript_path: '/t/one.jsonl' })
+  expect(last()).toMatchObject({ agents: 0, shells: 0 })
+  expect(JSON.stringify(await $.ui.render(underlay(10)))).not.toContain('⏺')
+
+  // A foreground agent: the turn draws nothing where the list is.
+  agents = [agent('a1', { name: 'scout', label: 'Reading the parser\nline two' }), agent('a2', { status: 'completed' })]
+  await $.agent.spawn({ ...spawn, background: false })
+  expect(last()).toMatchObject({ agents: 1 })
+  const one = JSON.stringify(await $.ui.render(underlay(10)))
+  expect(one).toContain('⏺ scout')
+  expect(one).toMatch(/Reading the parser · running · \d+s/)
+  expect(one).not.toContain('line two')
+  expect(one).not.toContain('task a2')
+
+  // More than the terminal's rows less the six at its foot: the last row says so.
+  agents = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6'].map(id => agent(id, { status: 'waiting' }))
+  await $.turn.complete({ ...done, turnId: 's1', agentId: 'a1' })
+  expect(last()).toMatchObject({ agents: 6 })
+  const cut = JSON.stringify(await $.ui.render(underlay(10)))
+  expect(cut).toContain('task a3 · waiting')
+  expect(cut).not.toContain('task a4')
+  expect(cut).toContain('+3 more')
+  // In a terminal Neovim made higher for them, all have a row.
+  const whole = JSON.stringify(await $.ui.render(underlay(12)))
+  expect(whole).toContain('task a6')
+  expect(whole).not.toContain('more')
+  // Not over an agent's own transcript.
+  const viewed = { ...underlay(12), props: { ...underlay(12).props, view: { agentId: 'a1' } } }
+  expect(JSON.stringify(await $.ui.render(viewed))).not.toContain('task')
+
+  // Claude Code's own row for an agent is left out in the fullscreen layout: the
+  // list has it. In the classic one the row is Claude Code's to draw.
+  const row = { surface: 'terminal', component: 'AgentRow', requestId: 'a1' } as const
+  const props = { ...agent('a1'), rowIds: ['a1'], isHidden: false }
+  expect(await $.ui.render({ ...row, viewport: fullscreen, props })).toMatchObject({ children: ['hidden: true'] })
+  expect(await $.ui.render({ ...row, viewport: classic, props })).toMatchObject({ children: ['hidden: false'] })
+
+  // The last one ends.
+  agents = [agent('a1', { status: 'completed' })]
+  await $.turn.complete({ ...done, turnId: 's2', agentId: 'a1' })
+  expect(last()).toMatchObject({ agents: 0 })
+  expect(JSON.stringify(await $.ui.render(underlay(10)))).not.toContain('⏺')
+})
+
+test('the list waits while Claude Code draws the agents it sends to the background', async ($, on) => {
+  const { last } = world(on)
+  mock.clock(on)
+  on('agent.list', () => ({ value: [agent('a1'), agent('a2')] }))
+  on('agent.spawn', () => ({ agentId: 'a1', model: 'test' }))
+  on('ui.render', ($, e) => $.ui.resolve(e).Text({ children: 'engine' }))
+  await $.classic.SessionStart({ source: 'startup', transcript_path: '/t/one.jsonl' })
+  await $.turn.start({ text: 'send two agents', turnId: 't1' })
+
+  // The request that launches them: its own text comes before the launch.
+  for await (const _ of $.turn.step({ ...step, turnId: 't1' })) void _
+  await $.agent.spawn(spawn)
+  expect(last()).toMatchObject({ agents: 2 })
+  expect(JSON.stringify(await $.ui.render(underlay(10)))).not.toContain('⏺')
+  // The reply to the launch has pushed Claude Code's rows out.
+  for await (const _ of $.turn.step({ ...step, index: 1, turnId: 't1' })) void _
+  expect(JSON.stringify(await $.ui.render(underlay(10)))).toContain('⏺ general-purpose')
+
+  // An agent of an agent draws nothing there; a turn that ends without a word lets go.
+  await $.agent.spawn({ ...spawn, parentAgentId: 'a1' })
+  expect(JSON.stringify(await $.ui.render(underlay(10)))).toContain('⏺ general-purpose')
+  await $.agent.spawn(spawn)
+  expect(JSON.stringify(await $.ui.render(underlay(10)))).not.toContain('⏺')
+  await $.turn.complete({ ...done, turnId: 't1' })
+  expect(JSON.stringify(await $.ui.render(underlay(10)))).toContain('⏺ general-purpose')
+})
+
+test("the footer's shells, and its pills as a panel", async ($, on) => {
+  const { last } = world(on)
+  on('ui.render', ($, e) => $.ui.resolve(e).Text({ children: 'engine' }))
+  await $.classic.SessionStart({ source: 'startup', transcript_path: '/t/one.jsonl' })
+  const footer = (hint: string) =>
+    $.ui.render({
+      surface: 'terminal',
+      component: 'PromptHint',
+      requestId: 'h',
+      props: { isDraft: false, isWorking: false, hint },
+    })
+
+  await footer('2 shells · ← 1 agent · ↓ to manage')
+  expect(last()).toMatchObject({ shells: 2, panel: false })
+  // Down to the pill: Enter opens the Background view, of which nothing tells.
+  await footer('2 shells · enter to view tasks')
+  expect(last()).toMatchObject({ shells: 2, panel: true })
+  // Between two answers the hint is empty: nothing changed.
+  const writes = last().seq
+  await footer('')
+  expect(last().seq).toBe(writes)
+  // Back at the prompt.
+  await footer('1 shell · ← 1 agent · ↓ to manage')
+  expect(last()).toMatchObject({ shells: 1, panel: false })
+  await footer('? for shortcuts')
+  expect(last()).toMatchObject({ shells: 0, panel: false })
 })
 
 test('compaction shows while it runs, then the state from before', async ($, on) => {
@@ -243,12 +449,28 @@ test('the transcript rows are drawn as nothing in the terminal, and only there',
     props: { text: 'hi', origin: { kind: 'composer' }, isExpanded: false },
   } as const
 
-  const hidden = await $.ui.render({ ...reply, surface: 'terminal' })
+  const hidden = await $.ui.render({ ...reply, surface: 'terminal', viewport: fullscreen })
   expect(hidden).toMatchObject({ type: 'Box' })
   expect(JSON.stringify(hidden)).not.toContain('Hello')
   // A prompt takes rows: it pushes what can't be hidden out of the terminal.
-  expect(await $.ui.render({ ...prompt, surface: 'terminal' })).toMatchObject({ type: 'Box', props: { height: 200 } })
+  expect(await $.ui.render({ ...prompt, surface: 'terminal', viewport: fullscreen })).toMatchObject({
+    type: 'Box',
+    props: { height: 200 },
+  })
   expect(await $.ui.render({ ...reply, surface: 'desktop' })).toMatchObject({ type: 'Text' })
+  // In the classic layout each is one row with the mark Neovim looks for, and so are
+  // the logo and what a slash command printed. Fullscreen, those two are nothing.
+  const mark = { type: 'Text', children: ['\u2800'] }
+  expect(await $.ui.render({ ...reply, surface: 'terminal', viewport: classic })).toMatchObject(mark)
+  expect(await $.ui.render({ ...prompt, surface: 'terminal', viewport: classic })).toMatchObject(mark)
+  const printed = { command: 'cost', args: '', text: 'Done.', isErrored: false }
+  const output = { surface: 'terminal', component: 'CommandOutput', requestId: 'c1', props: printed } as const
+  expect(await $.ui.render({ ...output, viewport: classic })).toMatchObject(mark)
+  expect(await $.ui.render({ ...output, viewport: fullscreen })).toMatchObject({ type: 'Box' })
+  // A turn's duration is nothing in either.
+  const baked = { word: 'Baked', durationMs: 3000 }
+  const took = { surface: 'terminal', component: 'TurnDuration', requestId: 'd1', props: baked } as const
+  expect(JSON.stringify(await $.ui.render({ ...took, viewport: classic }))).not.toContain('\u2800')
   // The spinner is not a transcript row.
   const spinner = { word: 'Baking', message: null, suffix: '…', mode: 'responding' } as const
   expect(

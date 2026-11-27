@@ -13,6 +13,10 @@ local api = vim.api
 
 local M = {}
 
+-- How long after a window was put at the conversation's end it is put there again
+-- (see View:to_end).
+local AGAIN_MS = 200
+
 local ns = api.nvim_create_namespace("claude_reader")
 -- Marks the first line of every prompt, for ]] and [[.
 local ns_turns = api.nvim_create_namespace("claude_reader_turns")
@@ -25,6 +29,7 @@ local ns_turns = api.nvim_create_namespace("claude_reader_turns")
 ---@field seen? string the last prompt (see last_prompt) when the reader was last looked at
 ---@field saved? table the window view when the reader was last left
 ---@field at_end? boolean the cursor was on the last line then
+---@field again? uv.uv_timer_t puts the windows at the end there once more
 local View = {}
 View.__index = View
 
@@ -69,8 +74,21 @@ function M.new(opts)
   vim.bo[buf].swapfile = false
   vim.bo[buf].modifiable = false
   -- Its own filetype, so the markdown LSP, linter and note keymaps stay out; markdown
-  -- highlighting and render-markdown are attached to it in plugins/claude-reader.lua.
+  -- treesitter takes it for markdown (init.lua) and render-markdown is attached to it
+  -- in plugins/claude-reader.lua.
   vim.bo[buf].filetype = "claudereader"
+  -- Treesitter's highlighting, which render-markdown leaves **bold** and `code` to.
+  -- LazyVim starts it on FileType, but only once its treesitter setup has loaded:
+  -- under `nvim +Claude` (cvim) the reader is made before that, and would stay raw.
+  pcall(vim.treesitter.start, buf, "markdown")
+  -- No smooth scrolling (Snacks.scroll): its animation fights the reader following
+  -- the conversation's end, and <C-d>/<C-u> over the reader's virtual lines. (As
+  -- config/autocmds.lua says for markdown, which comes too late under cvim.)
+  vim.b[buf].snacks_scroll = false
+  -- A buffer a Snacks picker may open its pick over: by itself it takes the window
+  -- of a file for that, and with none on screen the Claude prompt's, which keeps
+  -- its buffer (E1513).
+  vim.b[buf].snacks_main = true
 
   local function jump(forward)
     return function()
@@ -113,6 +131,23 @@ function M.new(opts)
       self.seen = select(3, self:last_prompt())
     end,
   })
+  -- A window of the reader that is at the conversation's end changed size (the Claude
+  -- prompt under it grew for a dialog, and shrank again): still at the end, and with
+  -- its rows full.
+  api.nvim_create_autocmd("WinResized", {
+    group = group,
+    callback = function()
+      for _, win in ipairs(vim.v.event.windows or {}) do
+        if
+          api.nvim_win_is_valid(win)
+          and api.nvim_win_get_buf(win) == buf
+          and api.nvim_win_get_cursor(win)[1] == api.nvim_buf_line_count(buf)
+        then
+          self:to_end(win)
+        end
+      end
+    end,
+  })
   local deleted = false
   api.nvim_create_autocmd({ "BufDelete", "BufWipeout" }, {
     group = group,
@@ -121,6 +156,15 @@ function M.new(opts)
       -- (:bwipeout brings both events.)
       if not deleted then
         deleted = true
+        -- (The WinResized above isn't the buffer's own: it goes with it.)
+        vim.schedule(function()
+          pcall(api.nvim_del_augroup_by_id, group)
+        end)
+        if self.again then
+          self.again:stop()
+          self.again:close()
+          self.again = nil
+        end
         opts.on_delete(buf)
       end
     end,
@@ -218,12 +262,46 @@ function View:draw()
     api.nvim_exec_autocmds("TextChanged", { buffer = buf, modeline = false })
   end
 
-  total = api.nvim_buf_line_count(buf)
   for win, follows in pairs(following) do
     if follows then
-      api.nvim_win_set_cursor(win, { total, 0 })
+      self:to_end(win)
     end
   end
+end
+
+-- Put the window's cursor on the last line, and that line at the window's foot, so
+-- the window shows as much of the conversation as it has rows for. Replacing the
+-- lines a window shows (another conversation: /resume, /clear) moves its top line
+-- down past the new ones, part way into the last line where that wraps
+-- ('smoothscroll'); and a window that grows keeps its top line ('splitkeep' is
+-- "screen" in LazyVim). Either would leave it showing the last lines alone, over
+-- empty rows.
+--
+-- And once more a moment later, for the windows still at the end then: where a
+-- window comes to show the buffer its rows aren't laid out yet, and render-markdown
+-- hides lines (a code block's fences) a moment after they are drawn, each of which
+-- leaves a row empty at the window's foot.
+---@param win integer
+function View:to_end(win)
+  local buf = self.buf
+  local function foot(at)
+    local total = api.nvim_buf_line_count(buf)
+    api.nvim_win_call(at, function()
+      vim.fn.winrestview({ lnum = total, col = 0, topline = total, skipcol = 0 })
+      vim.cmd("normal! zb")
+    end)
+  end
+  foot(win)
+  self.again = self.again or assert(vim.uv.new_timer())
+  self.again:start(AGAIN_MS, 0, function()
+    vim.schedule(function()
+      for _, at in ipairs(api.nvim_buf_is_loaded(buf) and vim.fn.win_findbuf(buf) or {}) do
+        if api.nvim_win_get_cursor(at)[1] == api.nvim_buf_line_count(buf) then
+          foot(at)
+        end
+      end
+    end)
+  end)
 end
 
 -- The last prompt's block, its position, and a mark that changes when another prompt
@@ -259,7 +337,18 @@ function View:entered(win)
       api.nvim_win_set_cursor(win, { reply.row + 1, 0 })
       vim.cmd("normal! zt")
     elseif self.at_end then
-      api.nvim_win_set_cursor(win, { api.nvim_buf_line_count(self.buf), 0 })
+      -- (Not only the cursor there: Neovim would put a line it jumps to in the
+      -- window's middle, over empty rows. And again once the command that shows the
+      -- buffer is done: with 'jumpoptions' "view", as LazyVim has it, Neovim then
+      -- puts the cursor's line on the row it was on when the buffer was last left,
+      -- which was the fifth row if the window was a low one then.)
+      self:to_end(win)
+      vim.schedule(function()
+        local there = api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == self.buf
+        if there and api.nvim_win_get_cursor(win)[1] == api.nvim_buf_line_count(self.buf) then
+          self:to_end(win)
+        end
+      end)
     elseif self.saved then
       vim.fn.winrestview(self.saved)
     end

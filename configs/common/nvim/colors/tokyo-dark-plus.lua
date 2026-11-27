@@ -621,7 +621,8 @@ hi(0, "@markup.list", { fg = "#6796e6" })
 hi(0, "@markup.quote", { fg = c.comment })
 
 -- The Claude reader (lua/claude_reader): who speaks, a faint tint under your own
--- prompts, and how a tool call went.
+-- prompts, how a tool call went, and its line in the statusline (Claude idle, at
+-- work, waiting for you).
 hi(0, "ClaudeReaderYou", { fg = c.blue, bold = true })
 hi(0, "ClaudeReaderClaude", { fg = c.orange2, bold = true })
 hi(0, "ClaudeReaderMeta", { fg = c.fg_gutter })
@@ -629,6 +630,9 @@ hi(0, "ClaudeReaderPrompt", { bg = tint(c.blue, 0.1) })
 hi(0, "ClaudeReaderToolOk", { fg = c.green })
 hi(0, "ClaudeReaderToolError", { fg = c.error })
 hi(0, "ClaudeReaderToolPending", { fg = c.fg_gutter })
+hi(0, "ClaudeReaderStatus", { fg = c.fg_dim })
+hi(0, "ClaudeReaderStatusWorking", { fg = c.orange2 })
+hi(0, "ClaudeReaderStatusWaiting", { fg = c.blue, bold = true })
 
 -- The 16 colours of :terminal, where Claude Code runs with its ANSI theme. These are
 -- TokyoNight Storm's, the terminal's own theme (configs/common/ghostty/config-base), so

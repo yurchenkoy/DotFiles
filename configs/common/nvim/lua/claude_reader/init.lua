@@ -3,11 +3,14 @@
 --   * the conversation: a read-only markdown buffer (the "reader"), for reading,
 --     searching and yanking with Vim's own keys. Deleting it (:bdelete) ends the
 --     session;
---   * the Claude prompt: `claude` itself in a terminal window of a few rows under the
+--   * the Claude prompt: `claude` itself in a terminal window under the
 --     conversation, where prompts are typed and Claude Code's dialogs, panels and
---     menus show. It grows while Claude needs the person there;
+--     menus show, and under its box the agents Claude has at work. The window is as
+--     high as what Claude Code draws in it, five rows for the empty prompt;
 --   * the draft: a buffer for the prompts that want Vim, opened on <C-g> beside the
---     conversation. Writing it sends it.
+--     conversation. Writing it sends it. While it is on show the Claude prompt is
+--     not, but for a dialog: the statusline says what Claude is doing.
+-- A session is always a new one: Claude Code's own /resume goes back to another.
 --
 -- Keys:
 --   <leader>aa   Claude in this window, started if it isn't running; or, when it is
@@ -15,26 +18,33 @@
 --   <leader>as   the same in a split          <leader>av   in a vertical split
 --   :Claude [split|vsplit] [arguments for `claude`]   the same as a command; the
 --                shell's `cvim` is `nvim +Claude`
---   <C-g>        in the conversation and at the Claude prompt: the draft. In the
---                draft: close it
+--   <C-g>        in the conversation and at the Claude prompt: the draft, in a window
+--                right of the conversation, and what is typed in Claude Code's
+--                prompt box goes there with you. In the draft: back to the Claude
+--                prompt, the draft's text in its box (that window closes; another
+--                window showing the draft shows the file it showed before)
 --   in the draft:
 --     :w, <C-s>  send it (a prompt or a slash command; while Claude works it is
---                queued); :wq sends and closes. Closing it any other way keeps the
---                text for the next <C-g>, but :bdelete
+--                queued); :wq sends and closes. Leaving it any other way keeps the
+--                text, but :bdelete. It is a listed buffer once it was opened:
+--                <S-h>, <S-l> and the buffer pickers go to it and back
 --   in the conversation and the draft (normal mode):
 --     <Esc>      interrupt Claude, while it works
 --     <S-Tab>    the next permission mode
 --     ]] [[      in the conversation: next, previous prompt
---   at the Claude prompt (terminal mode): every key is Claude Code's, but <C-g>,
---     <C-h> <C-k> <C-l> (to the window on that side) and Neovim's <C-\><C-n>. A
---     window entered from another is in normal mode: i to type.
+--   at the Claude prompt: its window is entered in terminal mode, whichever way.
+--     There every key is Claude Code's, but <C-g>, <C-h> <C-j> <C-k> <C-l> (to the
+--     window on that side: the way out of the prompt) and Neovim's <C-\><C-n>
+--     (normal mode in the prompt's window, until it is left).
 --
 -- This file starts and ends the session. session.lua runs `claude`, follows its files
 -- and sends it what Neovim has for it, transcript.lua reads the transcript, render.lua
--- and view.lua draw the reader, window.lua places the windows and moves the focus.
--- The Claude Code side is mods/nvim-reader in this config.
+-- and view.lua draw the reader, window.lua places the windows and moves the focus,
+-- status.lua words the statusline. The Claude Code side is mods/nvim-reader in this
+-- config, and `draft` beside this file, the script Claude Code has for its editor.
 
 local session = require("claude_reader.session")
+local status = require("claude_reader.status")
 local window = require("claude_reader.window")
 
 local api = vim.api
@@ -45,13 +55,15 @@ local M = {}
 -- Claude does.
 local for_claude = false
 
--- The session is going out of sight, or away: its prompt and its draft close, and the
--- windows showing the conversation get what they would show without it. One that was
--- split off for Claude closes; another goes back to the buffer it had before.
+-- The session is going out of sight, or away: its prompt and the window <C-g> opened
+-- close, and the windows showing the conversation or the draft get what they would
+-- show without it. One that was split off for Claude closes; another goes back to the
+-- buffer it had before.
 ---@param s claude_reader.Session
 local function vacate(s)
   window.dismiss(s)
-  for _, win in ipairs(vim.fn.win_findbuf(s.view.buf)) do
+  local wins = vim.fn.win_findbuf(s.view.buf)
+  for _, win in ipairs(vim.list_extend(wins, vim.fn.win_findbuf(s.draft))) do
     local alone = #vim.tbl_filter(function(other)
       return api.nvim_win_get_config(other).relative == ""
     end, api.nvim_tabpage_list_wins(api.nvim_win_get_tabpage(win))) == 1
@@ -127,13 +139,6 @@ end
 ---@param args string[] arguments for `claude`
 ---@return claude_reader.Session?
 local function start(args)
-  if #args == 0 then
-    local resume = session.take_resumable(vim.fn.getcwd())
-    local question = "Claude was running here when Neovim last quit. Resume that conversation?"
-    if resume and vim.fn.confirm(question, "&Resume\n&New", 1) == 1 then
-      args = { "--resume", resume }
-    end
-  end
   return session.start({
     args = args,
     show = show,
@@ -142,6 +147,7 @@ local function start(args)
     on_exit = function(s, code)
       vacate(s)
       vim.schedule(function()
+        status.refresh()
         exited(s, code)
       end)
     end,
@@ -163,7 +169,7 @@ function M.open(where, args)
       { title = "Claude" }
     )
   end
-  local conv = s and window.conversation(s)
+  local conv = s and window.adopt(s)
   if s and conv then
     -- On screen. (The person may have closed its prompt, though.)
     if not window.prompt(s) then
@@ -193,6 +199,22 @@ function M.open(where, args)
   end
 end
 
+-- Claude Code's editor has been run on the file `path`: lua/claude_reader/draft,
+-- the script, passes it on to here and waits while this says "wait".
+---@param path string
+---@return "done"|"wait"
+function M.edit(path)
+  local s = session.current
+  return s and window.edit(s, path) or "done"
+end
+
+-- Is that file still being edited?
+---@return "done"|"wait"
+function M.editing()
+  local s = session.current
+  return s and window.editing(s) or "done"
+end
+
 function M.setup()
   -- The reader and the draft are markdown to treesitter. (render-markdown gets the
   -- reader's filetype in plugins/claude-reader.lua; the draft is left as written.)
@@ -207,6 +229,10 @@ function M.setup()
       ClaudeReaderToolOk = "DiagnosticOk",
       ClaudeReaderToolError = "DiagnosticError",
       ClaudeReaderToolPending = "Comment",
+      -- The statusline (status.lua): Claude idle, at work, waiting for the person.
+      ClaudeReaderStatus = "StatusLine",
+      ClaudeReaderStatusWorking = "ClaudeReaderClaude",
+      ClaudeReaderStatusWaiting = "DiagnosticWarn",
     }) do
       -- Defaults: colors/tokyo-dark-plus.lua sets its own.
       api.nvim_set_hl(0, name, { link = link, default = true })
@@ -216,12 +242,12 @@ function M.setup()
 
   local group = api.nvim_create_augroup("claude_reader", {})
   api.nvim_create_autocmd("ColorScheme", { group = group, callback = highlights })
-  api.nvim_create_autocmd("VimLeavePre", { group = group, callback = session.remember_running })
   window.setup(group)
 
   session.on_update = function(s, state)
     if state then
       window.sync(s)
+      status.refresh()
     end
   end
 
@@ -247,10 +273,10 @@ function M.setup()
     end,
   })
 
-  -- A saved session can't hold Claude's buffers: it would list the reader as a file
-  -- to open and save its windows empty. persistence.nvim saves one as Neovim quits;
-  -- before it does, the windows get their other buffers back and the reader is
-  -- unlisted. (The session ends with Neovim anyway.)
+  -- A saved session can't hold Claude's buffers: it would list the reader and the
+  -- draft as files to open and save their windows empty. persistence.nvim saves one
+  -- as Neovim quits; before it does, the windows get their other buffers back and
+  -- the two are unlisted. (The session ends with Neovim anyway.)
   api.nvim_create_autocmd("User", {
     group = group,
     pattern = "PersistenceSavePre",
@@ -259,6 +285,9 @@ function M.setup()
       if s then
         vacate(s)
         vim.bo[s.view.buf].buflisted = false
+        if api.nvim_buf_is_valid(s.draft) then
+          vim.bo[s.draft].buflisted = false
+        end
       end
     end,
   })

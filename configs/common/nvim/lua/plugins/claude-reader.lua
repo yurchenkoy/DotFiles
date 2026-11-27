@@ -1,7 +1,7 @@
 -- Claude Code inside Neovim: the conversation as a read-only markdown buffer, the
--- native `claude` in a small terminal window under it, and a buffer to write long
--- prompts in. The code is in lua/claude_reader/ (start with init.lua, which lists the
--- keys), its Claude Code half in mods/nvim-reader/.
+-- native `claude` in a small terminal window under it, a buffer to write long
+-- prompts in, and a line in the statusline. The code is in lua/claude_reader/ (start
+-- with init.lua, which lists the keys), its Claude Code half in mods/nvim-reader/.
 return {
   {
     -- Not a plugin to install: `virtual` only gives lazy.nvim the keys to load it on.
@@ -35,6 +35,26 @@ return {
         desc = "Claude in a vertical split",
       },
     },
+  },
+  {
+    -- What Claude is doing, left of lualine's right half while a session runs:
+    -- "✻ plan · working: Bash" (lua/claude_reader/status.lua).
+    "nvim-lualine/lualine.nvim",
+    optional = true,
+    opts = function(_, opts)
+      table.insert(opts.sections.lualine_x, 1, {
+        function()
+          return require("claude_reader.status").text()
+        end,
+        -- (Not before the session's code is loaded: that is <leader>aa's doing.)
+        cond = function()
+          return package.loaded["claude_reader.session"] ~= nil and require("claude_reader.session").current ~= nil
+        end,
+        color = function()
+          return require("claude_reader.status").color()
+        end,
+      })
+    end,
   },
   {
     -- Draw the reader (filetype claudereader) like markdown. render-markdown takes its
