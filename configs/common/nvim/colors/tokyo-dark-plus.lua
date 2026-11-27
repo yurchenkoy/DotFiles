@@ -620,6 +620,27 @@ hi(0, "@markup.raw.block", { fg = c.fg }) -- fenced blocks: plain text where the
 hi(0, "@markup.list", { fg = "#6796e6" })
 hi(0, "@markup.quote", { fg = c.comment })
 
+-- The Claude reader (lua/claude_reader): who speaks, a faint tint under your own
+-- prompts, and how a tool call went.
+hi(0, "ClaudeReaderYou", { fg = c.blue, bold = true })
+hi(0, "ClaudeReaderClaude", { fg = c.orange2, bold = true })
+hi(0, "ClaudeReaderMeta", { fg = c.fg_gutter })
+hi(0, "ClaudeReaderPrompt", { bg = tint(c.blue, 0.1) })
+hi(0, "ClaudeReaderToolOk", { fg = c.green })
+hi(0, "ClaudeReaderToolError", { fg = c.error })
+hi(0, "ClaudeReaderToolPending", { fg = c.fg_gutter })
+
+-- The 16 colours of :terminal, where Claude Code runs with its ANSI theme. These are
+-- TokyoNight Storm's, the terminal's own theme (configs/common/ghostty/config-base), so
+-- Claude looks the same inside Neovim as outside. Without them Neovim falls back to
+-- its built-in palette.
+local ansi = { "#1d202f", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#a9b1d6" }
+local bright = { "#414868", "#ff899d", "#9fe044", "#faba4a", "#8db0ff", "#c7a9ff", "#a4daff", "#c0caf5" }
+for i = 1, 8 do
+  vim.g["terminal_color_" .. (i - 1)] = ansi[i]
+  vim.g["terminal_color_" .. (i + 7)] = bright[i]
+end
+
 -- Man pages (:Man / MANPAGER) — mirrors .ini roles: section / key / value
 hi(0, "manSectionHeading", { fg = c.orange2, bold = true }) -- [section]  #D19A66
 hi(0, "manSubHeading", { fg = c.orange2 })

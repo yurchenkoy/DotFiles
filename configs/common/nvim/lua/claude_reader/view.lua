@@ -1,0 +1,269 @@
+-- The reader buffer: a read-only markdown buffer (filetype `claudereader`) holding the
+-- conversation of the Claude session. It is a listed buffer, so it is gone back to
+-- like any file. It is only drawn while a window shows it; while hidden, updates are
+-- just remembered and drawn when it is shown again.
+--
+-- Layout: every block (render.lua) is its lines after one empty line. That empty line
+-- carries the block's header ("You · 14:02") as a virtual line below it, which unlike
+-- a virtual line above the first line is always visible.
+
+local render = require("claude_reader.render")
+
+local api = vim.api
+
+local M = {}
+
+local ns = api.nvim_create_namespace("claude_reader")
+-- Marks the first line of every prompt, for ]] and [[.
+local ns_turns = api.nvim_create_namespace("claude_reader_turns")
+
+---@class claude_reader.View
+---@field buf integer
+---@field blocks claude_reader.Block[] as drawn; each also has .row, its empty line (0-based)
+---@field source fun(): claude_reader.Entry[], table<string, claude_reader.Result>, { key: string, text: string }[]
+---@field dirty boolean something changed since the last draw
+---@field seen? string the last prompt (see last_prompt) when the reader was last looked at
+---@field saved? table the window view when the reader was last left
+---@field at_end? boolean the cursor was on the last line then
+local View = {}
+View.__index = View
+
+-- "14:02" for today, "Nov 14 14:02" for another day, from a row's UTC timestamp.
+local function clock(ts)
+  local y, mo, d, h, mi, s = (ts or ""):match("^(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)")
+  if not y then
+    return nil
+  end
+  -- os.time reads the fields as local time; shift by the zone's offset at that time.
+  local t = os.time({
+    year = tonumber(y),
+    month = tonumber(mo),
+    day = tonumber(d),
+    hour = tonumber(h),
+    min = tonumber(mi),
+    sec = tonumber(s),
+  })
+  local utc = os.date("!*t", t)
+  utc.isdst = nil
+  t = t + os.difftime(t, os.time(utc))
+  return os.date(os.date("%F", t) == os.date("%F") and "%H:%M" or "%b %d %H:%M", t)
+end
+
+local function header(block)
+  local time = clock(block.ts)
+  return {
+    { block.label, block.label == "You" and "ClaudeReaderYou" or "ClaudeReaderClaude" },
+    { time and (" · " .. time) or "", "ClaudeReaderMeta" },
+  }
+end
+
+--   source     what to show, see session.lua
+--   on_attach  the buffer exists: the place for its keymaps
+--   on_delete  the buffer is being deleted (:bdelete, :bwipeout)
+---@param opts { source: function, on_attach: fun(buf: integer), on_delete: fun(buf: integer) }
+---@return claude_reader.View
+function M.new(opts)
+  local buf = api.nvim_create_buf(true, true)
+  local self = setmetatable({ buf = buf, blocks = {}, source = opts.source, dirty = true }, View)
+  vim.bo[buf].bufhidden = "hide"
+  vim.bo[buf].swapfile = false
+  vim.bo[buf].modifiable = false
+  -- Its own filetype, so the markdown LSP, linter and note keymaps stay out; markdown
+  -- highlighting and render-markdown are attached to it in plugins/claude-reader.lua.
+  vim.bo[buf].filetype = "claudereader"
+
+  local function jump(forward)
+    return function()
+      local row = api.nvim_win_get_cursor(0)[1] - 1
+      local mark
+      if forward then
+        mark = api.nvim_buf_get_extmarks(buf, ns_turns, { row + 1, 0 }, -1, { limit = 1 })[1]
+      else
+        mark = api.nvim_buf_get_extmarks(buf, ns_turns, { row, 0 }, 0, { limit = 2 })
+        mark = mark[1] and mark[1][2] == row and mark[2] or mark[1]
+      end
+      if mark then
+        vim.cmd("normal! m'")
+        api.nvim_win_set_cursor(0, { mark[2] + 1, 0 })
+      end
+    end
+  end
+  vim.keymap.set({ "n", "x", "o" }, "]]", jump(true), { buffer = buf, desc = "Next prompt" })
+  vim.keymap.set({ "n", "x", "o" }, "[[", jump(false), { buffer = buf, desc = "Previous prompt" })
+  opts.on_attach(buf)
+
+  local group = api.nvim_create_augroup("claude_reader_view_" .. buf, {})
+  api.nvim_create_autocmd("BufWinEnter", {
+    group = group,
+    buffer = buf,
+    callback = function()
+      self:entered(api.nvim_get_current_win())
+    end,
+  })
+  api.nvim_create_autocmd("BufWinLeave", {
+    group = group,
+    buffer = buf,
+    callback = function()
+      -- Runs for the window that is letting go of the buffer.
+      local win = vim.fn.bufwinid(buf)
+      if win ~= -1 then
+        self.saved = api.nvim_win_call(win, vim.fn.winsaveview)
+        self.at_end = self.saved.lnum == api.nvim_buf_line_count(buf)
+      end
+      self.seen = select(3, self:last_prompt())
+    end,
+  })
+  local deleted = false
+  api.nvim_create_autocmd({ "BufDelete", "BufWipeout" }, {
+    group = group,
+    buffer = buf,
+    callback = function()
+      -- (:bwipeout brings both events.)
+      if not deleted then
+        deleted = true
+        opts.on_delete(buf)
+      end
+    end,
+  })
+  return self
+end
+
+-- Something changed (new rows, streamed text): draw it if anyone is looking.
+function View:update()
+  self.dirty = true
+  if vim.fn.bufwinid(self.buf) ~= -1 then
+    self:draw()
+  end
+end
+
+-- Bring the buffer up to date. Only the blocks from the first one that changed are
+-- rewritten, and of their lines only those that differ: a streaming reply rewrites
+-- its last line, and a reply that is complete stays untouched when its transcript row
+-- takes the place of the streamed text.
+function View:draw()
+  if not self.dirty or not api.nvim_buf_is_loaded(self.buf) then
+    return
+  end
+  self.dirty = false
+  local buf = self.buf
+  local entries, results, live = self.source()
+  local old, new = self.blocks, render.blocks(entries, results, live)
+
+  local first = 1
+  while old[first] and new[first] and old[first].key == new[first].key and old[first].ver == new[first].ver do
+    new[first].row = old[first].row
+    first = first + 1
+  end
+  if not old[first] and not new[first] then
+    return
+  end
+
+  local total = api.nvim_buf_line_count(buf)
+  local start = old[first] and old[first].row or (old[#old] and total or 0)
+  local lines, marks = {}, {}
+  for i = first, #new do
+    local block = new[i]
+    block.row = start + #lines
+    lines[#lines + 1] = ""
+    local body, highlights = render.lines(block, results)
+    for _, mark in ipairs(highlights) do
+      marks[#marks + 1] = { block.row + 1 + mark[1], mark[2], mark[3], mark[4] }
+    end
+    vim.list_extend(lines, body)
+    block.last = start + #lines - 1
+  end
+  if #lines == 0 and start == 0 then
+    lines = { "" } -- nothing left to show; a buffer keeps one line
+  end
+
+  -- Windows sitting on the last line follow the conversation as it grows.
+  local following = {}
+  for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+    following[win] = api.nvim_win_get_cursor(win)[1] == total
+  end
+
+  local current = api.nvim_buf_get_lines(buf, start, -1, false)
+  local same = 0
+  while current[same + 1] and current[same + 1] == lines[same + 1] do
+    same = same + 1
+  end
+  if same < #current or same < #lines then
+    vim.bo[buf].modifiable = true
+    api.nvim_buf_set_lines(buf, start + same, -1, false, vim.list_slice(lines, same + 1))
+    vim.bo[buf].modifiable = false
+  end
+
+  api.nvim_buf_clear_namespace(buf, ns, start, -1)
+  api.nvim_buf_clear_namespace(buf, ns_turns, start, -1)
+  for i = first, #new do
+    local block = new[i]
+    if block.label then
+      api.nvim_buf_set_extmark(buf, ns, block.row, 0, { virt_lines = { header(block) } })
+    end
+    if block.kind == "prompt" then
+      api.nvim_buf_set_extmark(buf, ns_turns, block.row + 1, 0, {})
+      for row = block.row + 1, block.last do
+        api.nvim_buf_set_extmark(buf, ns, row, 0, { line_hl_group = "ClaudeReaderPrompt" })
+      end
+    end
+  end
+  for _, mark in ipairs(marks) do
+    api.nvim_buf_set_extmark(buf, ns, mark[1], mark[2], { end_col = mark[3], hl_group = mark[4] })
+  end
+  self.blocks = new
+
+  -- Neovim raises TextChanged for the buffer the cursor is in only, and the reader is
+  -- mostly watched from the Claude prompt. render-markdown redraws on that event.
+  if api.nvim_get_current_buf() ~= buf then
+    api.nvim_exec_autocmds("TextChanged", { buffer = buf, modeline = false })
+  end
+
+  total = api.nvim_buf_line_count(buf)
+  for win, follows in pairs(following) do
+    if follows then
+      api.nvim_win_set_cursor(win, { total, 0 })
+    end
+  end
+end
+
+-- The last prompt's block, its position, and a mark that changes when another prompt
+-- takes its place. (Not the block's key: that also changes when a prompt first shown
+-- from the live file gets its transcript row.)
+function View:last_prompt()
+  local count, last = 0, nil
+  for i, block in ipairs(self.blocks) do
+    if block.kind == "prompt" then
+      count, last = count + 1, i
+    end
+  end
+  if last then
+    return self.blocks[last], last, count .. ":" .. vim.trim(self.blocks[last].entry.text)
+  end
+end
+
+-- A window starts showing the reader. If a prompt was sent since the reader was last
+-- looked at, go to the start of its reply; otherwise back to where the cursor was.
+---@param win integer
+function View:entered(win)
+  -- Local to this buffer in this window: other buffers the window shows are untouched.
+  local wo = vim.wo[win][0]
+  wo.wrap, wo.linebreak, wo.spell = true, true, false
+  self:draw()
+  local prompt, index, mark = self:last_prompt()
+  local unread = prompt and mark ~= self.seen
+  self.seen = mark
+  api.nvim_win_call(win, function()
+    if unread then
+      -- The reply's empty line, so its header is on screen too.
+      local reply = self.blocks[index + 1] or prompt
+      api.nvim_win_set_cursor(win, { reply.row + 1, 0 })
+      vim.cmd("normal! zt")
+    elseif self.at_end then
+      api.nvim_win_set_cursor(win, { api.nvim_buf_line_count(self.buf), 0 })
+    elseif self.saved then
+      vim.fn.winrestview(self.saved)
+    end
+  end)
+end
+
+return M

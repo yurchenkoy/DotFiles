@@ -42,7 +42,7 @@ vim.keymap.set({ "n", "x" }, "<leader>fY", copy_path(true), { desc = "Copy Path 
 
 -- Git pickers for the repo of the file being edited. Neovim's cwd may be a folder holding
 -- several repos (not a repo itself), where LazyVim's cwd-based git pickers find nothing.
--- From a buffer without a file (the CodeCompanion chat, ...), use the last file visited.
+-- From a buffer without a file (Claude's terminal or reader, ...), use the last file visited.
 local function git_root()
   local file = vim.bo.buftype == "" and vim.api.nvim_buf_get_name(0) or ""
   if file == "" then
