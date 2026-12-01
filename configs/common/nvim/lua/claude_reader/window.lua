@@ -1099,16 +1099,19 @@ function M.attach(buf)
   end
 
   map("n", "<C-g>", on(M.draft), "Claude: the draft, and back")
-  -- In normal mode <Esc> interrupts Claude, and the mode is cycled as at its prompt.
-  map(
-    "n",
-    "<Esc>",
-    on(function(s)
-      vim.cmd.nohlsearch() -- what <Esc> does everywhere else in this config
-      s:interrupt()
-    end),
-    "Claude: interrupt"
-  )
+  -- In the conversation <Esc> interrupts Claude (not in the draft: there it is only
+  -- vim's), and the mode is cycled as at its prompt.
+  if vim.bo[buf].filetype ~= "claudedraft" then
+    map(
+      "n",
+      "<Esc>",
+      on(function(s)
+        vim.cmd.nohlsearch() -- what <Esc> does everywhere else in this config
+        s:interrupt()
+      end),
+      "Claude: interrupt"
+    )
+  end
   map(
     "n",
     "<S-Tab>",

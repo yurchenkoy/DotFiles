@@ -28,8 +28,9 @@
 --                queued); :wq sends and closes. Leaving it any other way keeps the
 --                text, but :bdelete. It is a listed buffer once it was opened:
 --                <S-h>, <S-l> and the buffer pickers go to it and back
+--   in the conversation (normal mode):
+--     <Esc>      interrupt Claude, while it works (not in the draft)
 --   in the conversation and the draft (normal mode):
---     <Esc>      interrupt Claude, while it works
 --     <S-Tab>    the next permission mode
 --     ]] [[      in the conversation: next, previous prompt
 --   at the Claude prompt: its window is entered in terminal mode, whichever way.
