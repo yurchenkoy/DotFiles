@@ -236,7 +236,7 @@ eval "$(zoxide init zsh)"   # or bash
 # Project picker: Ctrl+P opens fuzzy finder scoped to git repos
 prj() {
   local dir
-  dir=$(find ~/Documents/ -maxdepth 4 -name ".git" -type d 2>/dev/null \
+  dir=$(find ~/Documents/ -maxdepth 5 -name ".git" -type d 2>/dev/null \
         | sed 's|/.git||' \
         | fzf \
             --delimiter '/' \
