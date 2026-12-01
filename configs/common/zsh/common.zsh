@@ -235,10 +235,14 @@ eval "$(zoxide init zsh)"   # or bash
 
 # Project picker: Ctrl+P opens fuzzy finder scoped to git repos
 prj() {
-  local dir
-  dir=$(find ~/Documents/ -maxdepth 5 -name ".git" -type d 2>/dev/null \
-        | sed 's|/.git||' \
-        | fzf \
+  local dir repos ranked rest
+  repos=$(find ~/Documents/ -maxdepth 5 -name ".git" -type d 2>/dev/null \
+          | sed 's|/.git$||' | sort)
+  # Repos zoxide knows about first (frecency order), then the rest alphabetically
+  ranked=$(zoxide query -l 2>/dev/null | grep -Fxf <(print -r -- "$repos"))
+  rest=$(print -r -- "$repos" | grep -Fxvf <(print -r -- "$ranked"))
+  dir=$({ [ -n "$ranked" ] && print -r -- "$ranked"; print -r -- "$rest"; } \
+        | fzf --tiebreak=index \
             --delimiter '/' \
             --with-nth -1 \
             --height '~40%' \
