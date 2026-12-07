@@ -101,3 +101,44 @@ hl.bind(
 		"mkdir -p " .. ssdir .. ' && f="' .. ssdir .. '/$(date +%Y-%m-%d_%H-%M-%S).png" && grim "$f" && wl-copy < "$f"'
 	)
 )
+
+-- ══ Desktop tools ══ begin ════════════════════════════════════════════════
+-- Lock, clipboard, capture, scratchpad, emoji, game mode, Proton Pass. One block; the
+-- scripts are scripts/* in the repo, linked into ~/.local/bin. Every chord was checked
+-- against the binds above, xremap's config and fuzzel's key-bindings (xremap sees
+-- `Caps+<mods>+key` as `<mods>+key`, so none of these may have an xremap rule for the
+-- part after Caps).
+local bin = home .. "/.local/bin/"
+
+-- Lock (Caps+Escape; Caps+Super+Escape is the power menu). pidof guard: a second
+-- hyprlock on top of the first cannot be dismissed cleanly.
+hl.bind(hyper .. " + Escape", hl.dsp.exec_cmd("pidof hyprlock || hyprlock"), { desc = "Lock screen" })
+
+-- Clipboard history (cliphist + fuzzel); colour picker: click a pixel, lowercase hex
+-- goes to the clipboard and a notification shows it.
+hl.bind(hyper .. " + V", hl.dsp.exec_cmd(bin .. "clip-menu"), { desc = "Clipboard history" })
+hl.bind(hyper .. " + SHIFT + P", hl.dsp.exec_cmd("hyprpicker -a -n -l"), { desc = "Colour picker" })
+
+-- Capture, next to the screenshot binds (Super+Shift+3/4): 2 = text from a region to
+-- the clipboard (OCR), 5 = start/stop a screen recording (the macOS recording chord).
+hl.bind("SUPER + SHIFT + 2", hl.dsp.exec_cmd(bin .. "ocr-region"), { desc = "OCR: region to clipboard" })
+hl.bind("SUPER + SHIFT + 5", hl.dsp.exec_cmd(bin .. "screenrec"), { desc = "Screen recording: start / stop" })
+
+-- Scratchpad: a special workspace that overlays the current one. `follow = false`
+-- sends the window away without opening the scratchpad.
+hl.bind(hyper .. " + S", hl.dsp.workspace.toggle_special("scratch"), { desc = "Scratchpad: show / hide" })
+hl.bind(
+	hyper .. " + SHIFT + S",
+	hl.dsp.window.move({ workspace = "special:scratch", follow = false }),
+	{ desc = "Scratchpad: send window" }
+)
+
+-- Emoji picker (the macOS chord); types the emoji into the focused window.
+hl.bind("SUPER + CTRL + Space", hl.dsp.exec_cmd(bin .. "fz-emoji"), { desc = "Emoji picker" })
+
+-- Game mode: effects off / restored (gamemode.lua).
+hl.bind(hyper .. " + G", require("gamemode"), { desc = "Game mode: toggle" })
+
+-- Proton Pass: pick a login, copy or type a field.
+hl.bind(hyper .. " + P", hl.dsp.exec_cmd(bin .. "fz-pass"), { desc = "Proton Pass: pick a login" })
+-- ══ Desktop tools ══ end ══════════════════════════════════════════════════
