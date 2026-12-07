@@ -1,10 +1,17 @@
 # shellcheck shell=bash
-#: Kind: documents (research Q1). Caps+Space toggles floating.
-#: Claims checked: (1) a tiled window floats at its remembered size, centred on the tile it
-#: left; (2) un-floating does not return it to its old slot: it splits the tile nearest the
-#: POINTER (the config has follow_mouse = 0 and no_warps, so the pointer is often elsewhere);
-#: (3) floating it again brings back the size it had when it last floated.
-#: The pointer is placed with a dispatch; nothing else here uses it.
+#: Kind: asserts. Caps+Space toggles floating (actions.float_toggle).
+#: Float: the window ends up centred, fully on screen and clearly smaller than the monitor:
+#: 60 % x 70 % of the usable area the first time, afterwards the size it had when it last
+#: floated (so a size the user chose is kept), never more than 85 %.
+#: Un-float: the window is tiled next to the tiled window that had focus last, where a new
+#: window would open (right of a wide tile, below a tall one). The pointer plays no part and is
+#: not moved. Before T-007 it floated at tile size + 18 px over its own tile and came back
+#: under wherever the pointer happened to be.
+
+on_screen='.at[0] >= 0 and .at[1] >= 0 and .at[0] + .size[0] <= 1280 and .at[1] + .size[1] <= 720'
+centred='((.at[0] + .size[0] / 2) - 640 | fabs) <= 2 and ((.at[1] + .size[1] / 2) - 360 | fabs) <= 2'
+default_size='(.size[0] - 768 | fabs) <= 2 and (.size[1] - 504 | fabs) <= 2'
+pointer() { jv cursorpos '"\(.x),\(.y)"'; }
 
 win a
 win b
@@ -12,49 +19,88 @@ win c
 expect_active c
 T_A=$(geom a) T_B=$(geom b) T_C=$(geom c)
 note "tiles before" "a=$T_A  b=$T_B  c=$T_C"
-note "pointer" "$(jv cursorpos '"\(.x),\(.y)"')"
 
-step "Caps+Space on c (bottom right tile)"
+step "Caps+Space on c (bottom right tile): it floats in the middle at the default size"
 events_mark
 key capslock+space
 expect_win "c floats" c .floating
 expect_event "changefloatingmode on" '^changefloatingmode>>.*,1$'
 F1=$(geom c)
-note "c floating" "$F1 (its tile was ${T_C#* }; foot never asked for a size of its own)"
-note "c floating centre" "$(wj c '"\(.at[0] + .size[0] / 2),\(.at[1] + .size[1] / 2)"') (old tile centre: 958,538)"
-expect_win "Q1: centred on the tile it left (within the 2 px border)" c \
-	'((.at[0] + .size[0] / 2) - 958 | fabs) <= 2 and ((.at[1] + .size[1] / 2) - 538 | fabs) <= 2'
-note "does it hang off the 1280x720 screen" "$(wj c 'if .at[0] + .size[0] > 1280 or .at[1] + .size[1] > 720 or .at[0] < 0 or .at[1] < 0 then "yes" else "no" end')"
+note "c floating" "$F1 (its tile was ${T_C#* })"
+expect_win "60 % x 70 % of the 1280x720 usable area" c "$default_size"
+expect_win "centred on the monitor" c "$centred"
+expect_win "fully on screen" c "$on_screen"
 expect_win "b takes over c's tile" b '.size == [624, 700]'
+expect_active c "focus stays on c"
 shot 01-c-floating
 
-# Rig artefact: the cursor dispatch also focuses the window under the pointer, which a real
-# mouse does not do with follow_mouse = 0. So focus is put back on c by dispatch afterwards.
-step "pointer over a (the LEFT tile), focus still on c, then Caps+Space"
+# The cursor dispatch also focuses the window under the pointer (a rig artefact: a real mouse
+# does not do that with follow_mouse = 0), so the focus order is rebuilt by dispatch afterwards.
+step "pointer over a (left), last tiled focus on b (right), focus on c: Caps+Space"
 cursor 200 300
-note "focus right after the cursor dispatch (rig artefact)" "$(active)"
+dsp 'hl.dsp.focus({ window = "class:ux.b" })'
 dsp 'hl.dsp.focus({ window = "class:ux.c" })'
 expect_active c
+PTR=$(pointer)
 key capslock+space
 expect_win "c is tiled" c '.floating | not'
-note "tiles after unfloat, pointer on a" "a=$(geom a)  b=$(geom b)  c=$(geom c)"
-check "Q1: c does NOT return to its old slot" no "$([[ $(geom c) == "$T_C" ]] && echo yes || echo no)"
-expect_win "Q1: c split the tile under the pointer (a's, on the left)" c '.at[0] == 10 and .size[0] == 624'
-expect_win "a had to give up half of its tile" a '.size[1] < 400'
-shot 02-unfloated-pointer-on-a
+note "tiles after unfloat" "$(layout)"
+check "c is back below b, NOT in a's tile under the pointer: the original layout" "$T_A|$T_B|$T_C" "$(geom a)|$(geom b)|$(geom c)"
+expect_active c "focus is back on c"
+check "the pointer was not moved" "$PTR" "$(pointer)"
+shot 02-unfloated-next-to-b
 
-step "Caps+Space again: it floats at the size it had before"
+step "the other way round: last tiled focus on a, pointer over b"
 key capslock+space
 expect_win "c floats" c .floating
-note "c floating, second time" "$(geom c)"
-check "Q1: same floating size as the first time" "${F1#* }" "$(wj c '"\(.size[0])x\(.size[1])"')"
-
-step "pointer bottom right (where c came from), focus on c, then Caps+Space"
-cursor 1000 600
+check "same floating geometry as the first time" "$F1" "$(geom c)"
+cursor 1000 300
+dsp 'hl.dsp.focus({ window = "class:ux.a" })'
 dsp 'hl.dsp.focus({ window = "class:ux.c" })'
-expect_active c
+key capslock+space
+expect_win "c is tiled below a (a tall tile is split top/bottom)" c '.floating == false and .at == [10, 366] and .size == [624, 344]'
+expect_win "a keeps the top half" a '.at == [10, 10] and .size == [624, 344]'
+expect_win "b, under the pointer, is untouched" b '.at == [646, 10] and .size == [624, 700]'
+shot 03-unfloated-next-to-a
+
+step "a size the user chose is kept: float, Caps+= twice, tile, float again"
+key capslock+space
+key capslock+equal capslock+equal
+expect_win "c grew to 868x604" c '(.size[0] - 868 | fabs) <= 2 and (.size[1] - 604 | fabs) <= 2'
+F2=$(geom c)
 key capslock+space
 expect_win "c is tiled" c '.floating | not'
-note "tiles after unfloat, pointer bottom right" "a=$(geom a)  b=$(geom b)  c=$(geom c)"
-check "with the pointer there, the original layout is back" "$T_A|$T_B|$T_C" "$(geom a)|$(geom b)|$(geom c)"
-shot 03-unfloated-pointer-bottom-right
+key capslock+space
+expect_win "c floats" c .floating
+check "it comes back at the chosen size, centred" "$F2" "$(geom c)"
+
+step "a size larger than 85 % of the usable area is cut down to it (a user-set 1270x715 here)"
+dsp 'hl.dsp.window.resize({ x = 1270, y = 715, window = "class:ux.c" })'
+note "c resized by hand" "$(geom c)"
+key capslock+space
+key capslock+space
+expect_win "c floats at 1088x612" c '.floating and .size == [1088, 612]'
+expect_win "centred" c "$centred"
+expect_win "fully on screen" c "$on_screen"
+shot 04-clamped
+key capslock+space
+
+step "the only window of a workspace (it used to float at 1280x720, a quarter off screen)"
+key capslock+2
+win d
+note "d tiled alone" "$(geom d)"
+key capslock+space
+expect_win "d floats at the default size" d ".floating and ($default_size)"
+expect_win "centred" d "$centred"
+expect_win "fully on screen" d "$on_screen"
+shot 05-single-window-floating
+key capslock+space
+expect_win "d is tiled again and has the whole area" d '.floating == false and .at == [10, 10] and .size == [1260, 700]'
+
+step "Caps+Space on a fullscreen window: it leaves fullscreen and floats"
+key capslock+f
+expect_win "d is fullscreen" d '.fullscreen == 2'
+key capslock+space
+expect_win "d floats, not fullscreen" d '.floating and .fullscreen == 0'
+expect_win "at the default size again (it had kept it)" d "$default_size"
+expect_win "centred" d "$centred"
