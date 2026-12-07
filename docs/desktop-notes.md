@@ -1,52 +1,7 @@
-# Linux packages (source of truth — install by hand)
+# Desktop notes (Linux, Hyprland)
 
-No runnable installer: names and availability vary by distro. This is the logical list, with the
-Fedora 44 and Arch commands side by side. Arch is the column to trust going forward.
-
-Arch needs `multilib` uncommented in `/etc/pacman.conf` before Steam, and an AUR helper
-(`paru`/`yay`) for the few AUR rows.
-
-| Tool | Fedora 44 | Arch | Notes |
-|---|---|---|---|
-| neovim | `dnf install neovim` | `pacman -S neovim` | |
-| eza | `dnf install eza` | `pacman -S eza` | |
-| fd | `dnf install fd-find` | `pacman -S fd` | binary is `fd` on both |
-| fzf | `dnf install fzf` | `pacman -S fzf` | |
-| ripgrep | `dnf install ripgrep` | `pacman -S ripgrep` | |
-| zoxide | `dnf install zoxide` | `pacman -S zoxide` | |
-| gh | `dnf install gh` | `pacman -S github-cli` | |
-| tree | `dnf install tree` | `pacman -S tree` | |
-| git | `dnf install git` | `pacman -S git` | |
-| node | `dnf install nodejs24 nodejs24-npm nodejs24-bin` | `pacman -S nodejs npm` | Fedora versions the package |
-| dotnet | `dnf install dotnet-sdk-10.0` | `pacman -S dotnet-sdk` | v10, not 8 |
-| starship | COPR `atim/starship` | `pacman -S starship` | no third-party repo needed on Arch |
-| zsh-autosuggestions | `dnf install zsh-autosuggestions` | `pacman -S zsh-autosuggestions` | **path differs** — see Desktop notes |
-| zsh-completions | git clone → `~/.local/share/zsh/plugins/` | `pacman -S zsh-completions` | clone works on both |
-| fzf-tab | git clone → `~/.local/share/zsh/plugins/` | AUR `zsh-fzf-tab-git` | |
-| fast-syntax-highlighting | git clone → `~/.local/share/zsh/plugins/` | AUR | |
-| Nerd Fonts | manual → `~/.local/share/fonts/` | `pacman -S ttf-cascadia-code-nerd ttf-jetbrains-mono-nerd` | `fc-cache -f` after a manual drop |
-| Symbols Nerd Font | manual, `NerdFontsSymbolsOnly.zip` | `pacman -S ttf-nerd-fonts-symbols` | full-size Waybar icons; Mono variants squish glyphs |
-| ghostty | `dnf install ghostty` | `pacman -S ghostty` | |
-| wl-clipboard | `dnf install wl-clipboard` | `pacman -S wl-clipboard` | nvim system clipboard |
-| Proton Pass | RPM from proton.me | AUR `proton-pass-bin` | SSH agent for git signing (paid plan) |
-| xremap | prebuilt binary → `/usr/local/bin` | AUR (→ `/usr/bin`) | path resolved at runtime in hyprland.lua |
-| hyprland | COPR `ashbuk` | `pacman -S hyprland` | Arch has it in `extra`, same 0.56.2 |
-| hyprland-guiutils | **unavailable** | `pacman -S hyprland-guiutils` | install on Arch and drop `disable_hyprland_guiutils_check` |
-| polkit agent | *(none installed — see below)* | `pacman -S hyprpolkitagent` | **currently missing on this box** |
-| waybar | `dnf install waybar` | `pacman -S waybar` | both ship 0.15.0; see the workspace-click note |
-| wallpaper | `dnf install swaybg` | `pacman -S hyprpaper` | swaybg only because hyprpaper broke on Fedora's COPRs |
-| fuzzel | `dnf install fuzzel` | `pacman -S fuzzel` | launcher + dmenu front-end |
-| mako | `dnf install mako` | `pacman -S mako` | notifications |
-| hyprlock / hypridle | `dnf install hyprlock` | `pacman -S hyprlock hypridle` | configs rebuilt from scratch on Arch |
-| wlogout | `dnf install wlogout` | AUR `wlogout` | power menu grid |
-| grim + slurp + swappy | `dnf install grim slurp swappy` | `pacman -S grim slurp swappy` | screenshots + annotate |
-| pavucontrol | `dnf install pavucontrol` | `pacman -S pavucontrol` | Waybar audio click |
-| upower | preinstalled | `pacman -S upower` | Bluetooth battery in Waybar |
-| greetd + tuigreet | `dnf install greetd tuigreet` | `pacman -S greetd` + AUR `greetd-tuigreet` | login |
-
-Skipped vs mac: python@3.11 (system python is newer), spotify.
-
-## Desktop notes
+The package lists are `packages/arch.txt` (official repos) and `packages/aur.txt` (AUR);
+`./setup.sh` installs from them.
 
 Non-obvious things that cost time to work out. Each one is a decision you can accidentally undo.
 
@@ -67,33 +22,30 @@ Non-obvious things that cost time to work out. Each one is a decision you can ac
 - `hyprctl binds -j` reports every Lua bind as `dispatcher="__lua"` with an opaque id, so bind
   *actions* cannot be diffed textually. Trigger fields (modmask/key/flags) still can.
 
-**Waybar workspace click and scroll are both dead under the Lua config.** Waybar 0.15.0 sends the
-legacy dispatch string, which the Lua config manager rejects. `Caps+1..9` is the working path.
-
-Fixed upstream in `IPC::dispatch`, but **0.16.0 is unreleased** and Arch's `extra/waybar` ships
-the same 0.15.0. The fix on Arch is `waybar-git` or a manual build of `master`, not the package.
+**Waybar is `waybar-git` (AUR), not `extra/waybar`.** Waybar 0.15.0 sent the legacy dispatch
+string for workspace click and scroll, which Hyprland's Lua config manager rejects; the fix landed
+upstream in `IPC::dispatch`. This desktop moved to `waybar-git` for it and `packages/aur.txt`
+keeps it there. Arch's `extra/waybar` has since reached 0.16.0 (checked 2026-12-07), so going
+back to the packaged build is possible; it has not been tried here.
 
 ⚠ Verify by *release*, never by grepping the source: the call sites in `workspace.cpp` still read
 as legacy even in a fixed tree, because the translation happens below them in `backend.cpp`. That
 mistake has already been made once.
 
 
-**`hyprland-guiutils` is missing from the ashbuk COPR** — optional Qt dialogs (config-error popup,
-update screens), nothing else provides it, so the nag is silenced with
-`misc.disable_hyprland_guiutils_check` in hyprland.lua. Arch has it in `extra`: **install it there
-and delete that line**, or you keep suppressing Hyprland's own error dialogs for no reason.
+**`hyprland-guiutils`** provides Hyprland's optional Qt dialogs (config-error popup, update
+screens). It is in `packages/arch.txt`; without it Hyprland nags at startup.
 
-**There is no polkit authentication agent on this box.** The autostart pointed at
-`/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1`, a path that does not exist here — so
-it has been failing silently and GUI privilege prompts never appear. hyprland.lua now walks a
-candidate list instead of one hardcoded path, but a candidate still has to be installed:
-`hyprpolkitagent` on Arch.
+**Polkit agent.** GUI privilege prompts need an authentication agent running in the session.
+hyprland.lua walks a candidate list instead of one hardcoded path and starts the first that
+exists; `hyprpolkitagent` (in `packages/arch.txt`) is the one used on Arch. With none installed
+the autostart fails silently and the prompts never appear.
 
 **Distro-dependent paths, resolved at runtime rather than hardcoded:** `zsh-autosuggestions` sits
-in `/usr/share/zsh-autosuggestions/` on Fedora and `/usr/share/zsh/plugins/zsh-autosuggestions/` on
-Arch (`linux/zsh/os.zsh` tries both, and `common.zsh` guards the `source` — unguarded it errors on
-every shell start); `xremap` is a hand-placed `/usr/local/bin` binary on Fedora and a packaged
-`/usr/bin` one on Arch.
+in `/usr/share/zsh/plugins/zsh-autosuggestions/` on Arch and `/usr/share/zsh-autosuggestions/` on
+some other distros (`configs/zsh/os-linux.zsh` tries both, and `common.zsh` guards the `source` —
+unguarded it errors on every shell start); `xremap` is `/usr/bin/xremap` from the AUR package on
+Arch, with a hand-placed `/usr/local/bin/xremap` as the fallback hyprland.lua also accepts.
 
 **fuzzel** is the launcher (`Super+Space`) and the dmenu front-end for wrapper scripts.
 
@@ -109,7 +61,7 @@ every shell start); `xremap` is a hand-placed `/usr/local/bin` binary on Fedora 
   (e.g. `Shift+Home` for Cmd+Backspace), the terminal rewrite (`Control+u`), and the raw chord.
   XKB names there: `Mod4`=Super, `Mod1`=Alt; `Super` and `Mod3` are rejected.
 
-**xremap** gives Mac keybindings (`configs/linux/xremap/config.yml`); the config's header lists the blocks.
+**xremap** gives Mac keybindings (`configs/xremap/config.yml`); the config's header lists the blocks.
 
 - `--watch=config` did not reliably pick up edits, so restart xremap after changing the config. The
   running instance's errors aren't visible. To check a change, load it into a second instance
