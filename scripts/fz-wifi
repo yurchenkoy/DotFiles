@@ -72,15 +72,19 @@ scan() { # $1 = yes|no (yes forces a rescan and blocks for a few seconds)
 	done < <(nmcli -t -e yes -f IN-USE,SIGNAL,SECURITY,BSSID,SSID device wifi list --rescan "$1" 2>/dev/null)
 }
 
-bars() { # signal 0-100 -> 4-step text meter (plain ASCII: no icon font needed in fuzzel)
+# Row icons, from the Nerd Font fuzzel is set to (fuzzel.ini) and in the style of the bar's
+# own. Written as codepoints so no tool can strip the glyphs. One cell each in the Mono font.
+ICON_ON=$'\uf00c'   # nf-fa-check: the network in use
+ICON_LOCK=$'\uf023' # nf-fa-lock: needs a password
+bars() { # signal 0-100 -> one of four Wi-Fi strength icons
 	if (($1 >= 75)); then
-		printf '||||'
+		printf '\U000f0928' # nf-md-wifi_strength_4
 	elif (($1 >= 50)); then
-		printf '|||.'
+		printf '\U000f0925' # nf-md-wifi_strength_3
 	elif (($1 >= 25)); then
-		printf '||..'
+		printf '\U000f0922' # nf-md-wifi_strength_2
 	else
-		printf '|...'
+		printf '\U000f091f' # nf-md-wifi_strength_1
 	fi
 }
 
@@ -152,12 +156,12 @@ main() {
 			for s in "${order[@]}"; do
 				mark=" "
 				if [[ -n ${used[$s]:-} ]]; then
-					mark="*"
+					mark=$ICON_ON
 					current=$s
 				fi
-				lock="    "
-				if [[ -n ${sec[$s]:-} && ${sec[$s]} != "--" ]]; then lock="lock"; fi
-				rows+=("$mark $(bars "${best[$s]}")  $lock  $s")
+				lock=" "
+				if [[ -n ${sec[$s]:-} && ${sec[$s]} != "--" ]]; then lock=$ICON_LOCK; fi
+				rows+=("$mark $(bars "${best[$s]}") $lock  $s")
 				ssids+=("$s")
 			done
 			if [[ -n $current ]]; then rows+=("Disconnect from $current") actions+=(disconnect); fi

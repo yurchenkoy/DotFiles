@@ -28,15 +28,17 @@ no_pwned() { local -a hit=("$C"/**/PWNED*(DN)); (( ! ${#hit} )) || fail "an SSID
 # ── the list, and cancelling ──────────────────────────────────────────────────────
 replies CANCEL
 wb_run "$FZ"; assert_rc 0 "Esc"
+# Row = in-use mark, signal strength (4 steps), lock, two spaces, SSID. Nerd Font glyphs.
+ON=$'\uf00c' LOCK=$'\uf023' S4=$'\U000f0928' S3=$'\U000f0925' S2=$'\U000f0922' S1=$'\U000f091f'
 expected=(
-  '* ||||  lock  Home Net'
-  "  ||||  lock  $CAFE"
-  "  ||..        $OPEN"
-  '  ||..  lock  eduroam'
-  '  |||.  lock  🍕 pizza'
-  '  |...        x]$(touch PWNED)'
-  '  |...  lock  a[$(touch PWNED)]'
-  '  ||..  lock  <b>&amp'
+  "$ON $S4 $LOCK  Home Net"
+  "  $S4 $LOCK  $CAFE"
+  "  $S2    $OPEN"
+  "  $S2 $LOCK  eduroam"
+  "  $S3 $LOCK  🍕 pizza"
+  "  $S1    "'x]$(touch PWNED)'
+  "  $S1 $LOCK  "'a[$(touch PWNED)]'
+  "  $S2 $LOCK  <b>&amp"
   'Disconnect from Home Net'
   'Rescan'
   'Turn Wi-Fi off'

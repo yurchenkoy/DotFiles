@@ -23,8 +23,8 @@ node() { # id media.class node.name description
 
 replies CANCEL
 wb_run "$FZ"; assert_rc 0 "Esc"
-assert_same "menu rows" "$(print -rl -- '* Output  HDMI / DisplayPort <Dell & Co>' \
-  '  Output  WH-1000XM5 tabbed \ name 🎧' '  Input   nameless.source' '* Input   Webcam Microphone')" "$(rows)"
+assert_same "menu rows" "$(print -rl -- $'\uf00c Output  HDMI / DisplayPort <Dell & Co>' \
+  '  Output  WH-1000XM5 tabbed \ name 🎧' '  Input   nameless.source' $'\uf00c Input   Webcam Microphone')" "$(rows)"
 assert_no_mutation
 log_has 'fuzzel [--dmenu] [--index] [--keyboard-focus=on-demand] [--cache=/dev/null] [--anchor=top-right]'
 

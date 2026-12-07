@@ -11,7 +11,7 @@ print -rl -- $M2 $M3 > "$ST/bt-connectable"
 replies CANCEL
 wb_run "$FZ"; assert_rc 0 "Esc"
 # Devices first, actions last: Enter on the preselected row never powers the adapter off.
-assert_same "menu rows" "$(print -rl -- '* MX Master 3S' '  WH-1000XM5 (living room)' \
+assert_same "menu rows" "$(print -rl -- $'\uf00c MX Master 3S' '  WH-1000XM5 (living room)' \
   "  <i>Tom & Jerry's</i> 🎧" 'Pair a new device…' 'Turn Bluetooth off')" "$(rows)"
 assert_no_mutation
 log_has 'fuzzel [--dmenu] [--index] [--keyboard-focus=on-demand] [--cache=/dev/null] [--anchor=top-right]'

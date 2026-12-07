@@ -29,6 +29,8 @@ for dep in pw-dump wpctl jq fuzzel; do
 	command -v "$dep" >/dev/null || die "missing dependency: $dep"
 done
 
+ICON_ON=$'\uf00c' # nf-fa-check, as in fz-wifi: the default devices
+
 # Same placement and focus behaviour as fz-wifi; wider, device descriptions are long.
 menu() {
 	fuzzel --dmenu --index --keyboard-focus=on-demand --cache=/dev/null \
@@ -63,7 +65,7 @@ main() {
 		ids+=("$id") descs+=("$desc")
 		label="Output"
 		if [[ $kind == In ]]; then label="Input "; fi
-		if [[ $mark == 1 ]]; then rows+=("* $label  $desc"); else rows+=("  $label  $desc"); fi
+		if [[ $mark == 1 ]]; then rows+=("$ICON_ON $label  $desc"); else rows+=("  $label  $desc"); fi
 	done <<<"$list"
 
 	((${#rows[@]})) || die "No audio devices found"

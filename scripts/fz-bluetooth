@@ -29,6 +29,8 @@ for dep in bluetoothctl fuzzel; do
 	command -v "$dep" >/dev/null || die "missing dependency: $dep"
 done
 
+ICON_ON=$'\uf00c' # nf-fa-check, as in fz-wifi: the connected devices
+
 # Same placement and focus behaviour as fz-wifi.
 menu() {
 	fuzzel --dmenu --index --keyboard-focus=on-demand --cache=/dev/null \
@@ -60,7 +62,7 @@ main() {
 			mac=${line%% *}
 			name=${line#* }
 			macs+=("$mac") names+=("$name")
-			if [[ -n ${connected[$mac]:-} ]]; then rows+=("* $name"); else rows+=("  $name"); fi
+			if [[ -n ${connected[$mac]:-} ]]; then rows+=("$ICON_ON $name"); else rows+=("  $name"); fi
 		done < <(bt devices Paired 2>/dev/null)
 		rows+=("Pair a new device…") actions+=(pair)
 		rows+=("Turn Bluetooth off") actions+=(off)
