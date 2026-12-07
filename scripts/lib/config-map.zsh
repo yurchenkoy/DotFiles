@@ -83,6 +83,10 @@ typeset -ga DOTFILES_RECORDS=(
   "all|link|scripts/deploy-datahub|$HOME/.local/bin/deploy-datahub"
   "linux|link|scripts/theme-apply|$HOME/.local/bin/theme-apply"
   "linux|link|scripts/wallpaper-init|$HOME/.local/bin/wallpaper-init"
+  # Waybar click menus (fuzzel over nmcli / bluetoothctl / wpctl)
+  "linux|link|scripts/fz-wifi|$HOME/.local/bin/fz-wifi"
+  "linux|link|scripts/fz-bluetooth|$HOME/.local/bin/fz-bluetooth"
+  "linux|link|scripts/fz-audio|$HOME/.local/bin/fz-audio"
 )
 
 # df_each <callback> [os]: calls `callback mode source target` for every record that

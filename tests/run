@@ -1,5 +1,5 @@
 #!/usr/bin/env zsh
-# tests/run — the deploy tests. One command; exit 0 only if every case passes.
+# tests/run — the repo's tests. One command; exit 0 only if every case passes.
 #
 #   tests/run                 all cases
 #   tests/run migrate check   only cases whose name contains one of the words
@@ -7,6 +7,9 @@
 # Every case runs setup.sh / dotfiles-* against a fake $HOME and a copy of the repo
 # inside a sandbox, with package managers stubbed and the network unreachable (see
 # tests/lib.zsh). The real $HOME and the real working tree are never written to.
+# tests/waybar/ covers the Waybar click menus and module scripts the same way: fake
+# $HOME, and every system tool (nmcli, bluetoothctl, wpctl, fuzzel, curl, …) is a stub
+# (see tests/lib-waybar.zsh).
 #
 # Sandbox root: $DOTFILES_TEST_SANDBOX if set (case directories are left there to look
 # at), otherwise a fresh `mktemp -d` that is deleted when everything passed.
@@ -27,8 +30,8 @@ print -r -- "sandbox: $SANDBOX"
 print ""
 
 pass=0; failed=()
-for file in "$TESTS"/deploy/*.zsh(N); do
-  name="${file:t:r}"
+for file in "$TESTS"/deploy/*.zsh(N) "$TESTS"/waybar/*.zsh(N); do
+  name="${file:t:r}"; [[ "${file:h:t}" == deploy ]] || name="${file:h:t}-$name"
   if (( $# )); then
     hit=0; for w in "$@"; do [[ "$name" == *"$w"* ]] && hit=1; done
     (( hit )) || continue
