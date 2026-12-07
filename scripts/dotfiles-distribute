@@ -46,8 +46,8 @@ STATE_FILE="$STATE_DIR/deployed"
 BACKUP_DIR="$STATE_DIR/backup/$(date +%Y-%m-%dT%H-%M-%S)"
 
 YELLOW=$'\033[1;33m'; GREEN=$'\033[0;32m'; RED=$'\033[0;31m'; CYAN=$'\033[0;36m'; DIM=$'\033[2m'; RESET=$'\033[0m'
-say()  { print -r -- "$@" }
-tilde() { [[ "$1" == "$HOME"/* ]] && print -r -- "~/${1#$HOME/}" || print -r -- "$1" }
+say()  { print -r -- "$@"; }
+tilde() { [[ "$1" == "$HOME"/* ]] && print -r -- "~/${1#$HOME/}" || print -r -- "$1"; }
 
 say ""
 say "${CYAN}═══ dotfiles-distribute ($OS) ════════════════${RESET}"
@@ -81,7 +81,7 @@ done
 (( bad )) && exit 2
 
 # Scan roots: the usual places plus the parent of every target of ANY OS's records.
-add_root() { ROOTS[${3:h}]=1 }
+add_root() { ROOTS[${3:h}]=1; }
 df_each add_root linux; df_each add_root macos
 typeset -a DEEP_ROOTS=( "$HOME/.config" "$HOME/Library/Application Support" "$HOME/Library/Preferences" )
 ROOTS[$HOME]=1; ROOTS[$HOME/.local/bin]=1
@@ -94,7 +94,7 @@ link_dest() {
   [[ "$t" == /* ]] || t="${1:h}/$t"
   print -r -- "${t:a}"
 }
-in_repo() { [[ "$1" == "$REPO_DIR"/* ]] }
+in_repo() { [[ "$1" == "$REPO_DIR"/* ]]; }
 same_content() {      # same_content <repo source> <live copy>
   if [[ -d "$1" ]]; then [[ -d "$2" && ! -L "$2" ]] && diff -rq "$1" "$2" >/dev/null 2>&1
   else [[ -f "$2" && ! -L "$2" ]] && cmp -s "$1" "$2"; fi

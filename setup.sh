@@ -37,14 +37,14 @@ OS="$(df_os)" || exit 2
 (( CHECK )) && exec "$REPO_DIR/scripts/dotfiles-distribute" --check
 
 GREEN=$'\033[0;32m'; CYAN=$'\033[0;36m'; YELLOW=$'\033[1;33m'; RED=$'\033[0;31m'; DIM=$'\033[2m'; RESET=$'\033[0m'
-say()  { print -r -- "$@" }
-step() { say ""; say "${CYAN}── $1 ──${RESET}" }
-ok()   { say "  ${GREEN}✔${RESET}  $1" }
-warn() { say "  ${YELLOW}⚠${RESET}  $1" }
-would() { say "  ${YELLOW}would${RESET} $1" }
+say()  { print -r -- "$@"; }
+step() { say ""; say "${CYAN}── $1 ──${RESET}"; }
+ok()   { say "  ${GREEN}✔${RESET}  $1"; }
+warn() { say "  ${YELLOW}⚠${RESET}  $1"; }
+would() { say "  ${YELLOW}would${RESET} $1"; }
 typeset -a TODO=()        # manual steps to print at the end
 PROBLEMS=0                # steps that did not complete
-problem() { say "  ${RED}✖${RESET}  $1"; PROBLEMS=$(( PROBLEMS + 1 )) }
+problem() { say "  ${RED}✖${RESET}  $1"; PROBLEMS=$(( PROBLEMS + 1 )); }
 
 say ""
 say "${CYAN}═══ DotFiles setup ($OS) ═══════════════════════${RESET}"
@@ -147,7 +147,7 @@ if [[ "$OS" == linux ]]; then
     dir="$PLUG/$name"
     # Explicit --git-dir/--work-tree: git must never go looking for a repository in a
     # parent directory and act on that one instead.
-    pg() { git --git-dir="$dir/.git" --work-tree="$dir" -c advice.detachedHead=false "$@" </dev/null }
+    pg() { git --git-dir="$dir/.git" --work-tree="$dir" -c advice.detachedHead=false "$@" </dev/null; }
     if [[ -d "$dir/.git" ]]; then
       cur="$(pg rev-parse --verify -q HEAD 2>/dev/null)"
       if [[ "$cur" == "$sha" ]]; then ok "$name at ${sha[1,12]}"
@@ -223,8 +223,8 @@ step "left for you (needs root, a login or a GUI; skip what is already done)"
 for t in "${TODO[@]}"; do say "  •  $t"; done
 # Generated files from the old configs/{common,linux,macos} layout are not tracked, so
 # git leaves them behind when the tree moves.
-for d in "$REPO_DIR"/configs/{common,linux,macos}(N/); do
-  say "  •  leftover from the old layout, safe to delete: rm -r ${(q-)d}"
+for d in "$REPO_DIR"/configs/{common,linux,macos}; do
+  [[ -d "$d" ]] && say "  •  leftover from the old layout, safe to delete: rm -r ${(q-)d}"
 done
 
 say ""
