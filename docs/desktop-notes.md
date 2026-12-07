@@ -20,6 +20,23 @@ Non-obvious things that cost time to work out. Each one is a decision you can ac
 - **`MOD3` must be uppercase.** The Lua key parser rejects `Mod3`, silently binding nothing.
 - **`group_aware = true` on `hl.dsp.window.move` merges** a window into a group rather than
   swapping the two. This is the legacy `movewindoworgroup`; established by A/B test.
+- **Fullscreen "accordion" needs two options.** `binds.movefocus_cycles_fullscreen` only makes
+  `Caps+h/l` pick the next window of the workspace instead of a neighbour; the window you land on
+  is fullscreen only with `misc.on_focus_under_fullscreen = 1`. With the default (2) the first
+  press drops fullscreen.
+- **Floating, in `actions.lua`** (each of these was found by test, not by reading the wiki):
+  - Un-floating re-tiles under the *mouse pointer* unless another tiled window has focus at that
+    moment, so the code focuses an anchor window, tiles, and focuses back.
+  - `hl.dsp.layout("preselect l|r|u|d")` chooses only before/after: without
+    `dwindle.preserve_split` the tile's shape decides left/right versus top/bottom.
+  - `hl.dsp.window.alter_zorder` simulates a mouse move and hands focus to whatever is under the
+    pointer. Floating a window already raises it; do not add the dispatcher back.
+  - The `window.move_to_workspace` event fires before the window has its new monitor and
+    position; work that needs them is deferred with a 1 ms `hl.timer`.
+  - A tag set by a *rule* on a later title change does not re-run the rules that match on that
+    tag; a tag set by the *dispatcher* does. Hence the late-title PiP handler sets `+pip` itself.
+  - The groupbar's "active" colours mean "the tab with keyboard focus". A group you are not in
+    shows every tab as inactive; no option marks its current tab.
 - `hyprctl binds -j` reports every Lua bind as `dispatcher="__lua"` with an opaque id, so bind
   *actions* cannot be diffed textually. Trigger fields (modmask/key/flags) still can.
 
