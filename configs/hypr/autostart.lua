@@ -23,4 +23,11 @@ hl.on("hyprland.start", function()
 			.. "/usr/libexec/polkit-kde-authentication-agent-1; do "
 			.. 'command -v "$a" >/dev/null && exec "$a"; done\''
 	)
+	-- ── clipboard history ── begin
+	-- Two watchers so images are stored as images. Copies that carry the password-manager
+	-- hint are skipped by cliphist itself. This hook does not run again on a config
+	-- reload, so the watchers are never doubled. The menu is scripts/clip-menu (Caps+V).
+	hl.exec_cmd("wl-paste --type text --watch cliphist store")
+	hl.exec_cmd("wl-paste --type image --watch cliphist store")
+	-- ── clipboard history ── end
 end)
