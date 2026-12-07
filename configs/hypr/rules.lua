@@ -30,6 +30,8 @@ hl.window_rule({
 -- "Picture in picture". The same pattern is in actions.lua for late titles.
 hl.window_rule({ name = "tag-pip", match = { title = "^Picture[- ]?in[- ]?[Pp]icture$" }, tag = "+pip" })
 
+-- pop: set by the pop-out bind (Caps+O, actions.lua), not by a rule.
+
 -- ── Pass 2: behaviour per tag ─────────────────────────────────────────────────────────────
 
 hl.window_rule({ name = "util-float", match = { tag = "util" }, float = true, center = true })
@@ -50,3 +52,9 @@ hl.window_rule({
 	no_dim = true, -- decoration.dim_inactive would dim the video
 	border_size = 1,
 })
+
+-- Pop-out: rounded, never dimmed, and a border of its own (green with focus, grey without;
+-- tiles are blue-purple and near-black) so it reads as "not part of the layout".
+hl.window_rule({ name = "pop-style", match = { tag = "pop" }, rounding = 8, no_dim = true })
+hl.window_rule({ name = "pop-border-focus", match = { tag = "pop", focus = true }, border_color = c.green })
+hl.window_rule({ name = "pop-border-nofocus", match = { tag = "pop", focus = false }, border_color = c.comment })

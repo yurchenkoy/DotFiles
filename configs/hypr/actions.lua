@@ -1,7 +1,7 @@
--- Window actions that need more than one dispatcher: float toggle, float-all, tab reorder,
--- and the placement of Picture-in-Picture windows. binds.lua maps keys to the functions
--- returned here; the event handlers at the bottom register themselves. The pip rules are
--- in rules.lua.
+-- Window actions that need more than one dispatcher: float toggle, float-all, pop-out,
+-- tab reorder, and the placement of Picture-in-Picture windows. binds.lua maps keys to the
+-- functions returned here; the two event handlers at the bottom register themselves.
+-- Rules that go with them (tags pip, pop) are in rules.lua.
 
 local M = {}
 
@@ -183,6 +183,15 @@ local function retile(units, tiled)
 	end
 end
 
+local function unpop(w)
+	if w.pinned then
+		run(hl.dsp.window.pin({ action = "disable", window = w }))
+	end
+	if has_tag(w, "pop") then
+		run(hl.dsp.window.tag({ tag = "-pop", window = w }))
+	end
+end
+
 -- Caps+Space. A tab cannot float alone: its whole group floats and tiles with it.
 function M.float_toggle()
 	local w = hl.get_active_window()
@@ -190,9 +199,7 @@ function M.float_toggle()
 		return
 	end
 	if w.floating then
-		if w.pinned then -- a tiled window must not stay pinned
-			run(hl.dsp.window.pin({ action = "disable", window = w }))
-		end
+		unpop(w) -- a tiled window must not stay pinned or keep the pop-out look
 		if not has_tag(w, SIZED) then -- it floated by itself (a dialog): that size is its own
 			run(hl.dsp.window.tag({ tag = "+" .. SIZED, window = w }))
 		end
@@ -263,6 +270,39 @@ function M.float_all_toggle()
 			run(hl.dsp.focus({ window = active }))
 		end
 	end
+end
+
+-- Caps+O. Pop-out: the window floats, stays on top and follows you across workspaces
+-- (pinned); the pop tag gives it its look. Again: back into the layout. A tab leaves its
+-- group first, so only that window pops out.
+function M.pop_toggle()
+	local w = hl.get_active_window()
+	if not w then
+		return
+	end
+	if has_tag(w, "pop") then
+		unpop(w)
+		if w.floating then
+			tile(w)
+		end
+		return
+	end
+	if has_tag(w, "pip") then
+		return -- already pinned and placed
+	end
+	local g = w.group
+	if g and g.size > 1 then
+		run(hl.dsp.window.move({ out_of_group = true, window = w }))
+	end
+	if w.floating then
+		if not on_screen(w) then
+			centre(w)
+		end
+	else
+		float(w)
+	end
+	run(hl.dsp.window.pin({ action = "enable", window = w }))
+	run(hl.dsp.window.tag({ tag = "+pop", window = w }))
 end
 
 -- Caps+Super+h/l. In a group the tab is reordered until it reaches that end of the bar;

@@ -40,6 +40,7 @@ hl.bind(hyper .. " + F", hl.dsp.window.fullscreen()) -- fullscreen (accordion: s
 -- back next to the window focused last. Caps+Alt+Space does it for the whole workspace.
 hl.bind(hyper .. " + Space", actions.float_toggle)
 hl.bind(hyper .. " + ALT + Space", actions.float_all_toggle)
+hl.bind(hyper .. " + O", actions.pop_toggle) -- pop-out: float + stay on top on every workspace; again to undo
 
 -- ── Quick resize (Caps + -/=) — single binds, no resize *mode* ───────────
 hl.bind(hyper .. " + minus", hl.dsp.window.resize({ x = -50, y = -50, relative = true }))
