@@ -83,6 +83,10 @@ typeset -ga DOTFILES_RECORDS=(
   "all|link|scripts/deploy-datahub|$HOME/.local/bin/deploy-datahub"
   "linux|link|scripts/theme-apply|$HOME/.local/bin/theme-apply"
   "linux|link|scripts/wallpaper-init|$HOME/.local/bin/wallpaper-init"
+  # Waybar click menus (fuzzel over nmcli / bluetoothctl / wpctl)
+  "linux|link|scripts/fz-wifi|$HOME/.local/bin/fz-wifi"
+  "linux|link|scripts/fz-bluetooth|$HOME/.local/bin/fz-bluetooth"
+  "linux|link|scripts/fz-audio|$HOME/.local/bin/fz-audio"
   # desktop tools: Hyprland binds, wlogout and waybar call these by ~/.local/bin path.
   # fz-emoji reads scripts/emoji.txt through its own real path, so that file needs no link.
   "linux|link|scripts/lock-suspend|$HOME/.local/bin/lock-suspend"

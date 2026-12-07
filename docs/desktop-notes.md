@@ -84,6 +84,56 @@ Arch, with a hand-placed `/usr/local/bin/xremap` as the fallback `autostart.lua`
   time, so the waybar badge counts `makoctl list` instead.
 - `makoctl list`/`history` need `-j` for JSON, and return a plain array.
 
+## Waybar: clicks and modules
+
+**Clicks on volume, Bluetooth, network.** Left click runs a fuzzel menu (`scripts/fz-audio`,
+`fz-bluetooth`, `fz-wifi`, linked into `~/.local/bin`); right click runs
+`waybar/scripts/popup-toggle.sh`, which opens the GTK app or closes it if it is already open.
+
+- The menus pass `--keyboard-focus=on-demand`, so a click on any window dismisses them. The
+  launcher keeps fuzzel's default exclusive focus, and so does the Wi-Fi password prompt: a stray
+  click must not drop a half-typed password.
+- Rows are chosen by index (`fuzzel --index`), never by parsing the row text back, so odd SSIDs
+  and device names are safe. Devices come first and the actions (rescan, radio/adapter off,
+  pair) last, so Enter on the preselected row never switches anything off.
+- `fz-wifi` tries a saved profile or an open network first and asks for a password only when
+  NetworkManager says one is needed. `nmcli device wifi connect` accepts the password as an
+  argument only, so it is visible in the process list to your own processes for the seconds the
+  call runs; it is never written to a file by the script. A failed attempt's half-made profile is
+  deleted (only profiles created during that run). Enterprise (802.1X) networks are handed to
+  nm-connection-editor.
+- `fz-bluetooth` only handles paired devices; pairing needs a passkey agent, so that row opens
+  blueman. `fz-audio` only picks the default device; volume is on scroll, per-app volume in
+  pavucontrol.
+- The GTK apps are placed by the `bar-popup` rules in `hypr/rules.lua` (tag by class, one rule
+  on the tag: float, 720x520, top-right under the bar, pinned). nm-connection-editor is matched
+  with its English title `Network Connections` so its edit dialogs are left alone; under another
+  UI language that title, and the one in Waybar's `on-click-right`, need changing.
+
+**Modules.**
+
+- `mpris` follows the last active player (playerctld) and is hidden without one.
+- `group/hardware` is a drawer: `cpu` is always shown, `memory` and `custom/gpu` slide out to
+  its left on hover, so nothing to the right of it moves.
+- `custom/updates` counts `checkupdates` (pacman-contrib; syncs a private database copy, never
+  the system one) plus `paru -Qua`, hourly. Hidden when there is nothing to update or
+  `checkupdates` is missing; when the check fails it keeps the last count, dimmed. Click runs
+  `paru` in a terminal.
+- `custom/weather` asks wttr.in every 30 minutes and caches the answer in
+  `~/.cache/waybar-weather.json`; offline it shows the cache for up to three hours (dimmed), then
+  hides. Put a city on the first line of `~/.config/waybar/weather-location` (untracked);
+  without that file wttr.in guesses the place from the public IP address, which is wrong behind
+  a VPN. Either way the request reveals that IP address to wttr.in, as any web request does.
+- Signals in use (`pkill -RTMIN+N waybar`): 7 language, 8 notifications, 10 updates, 11 Bluetooth.
+- Glyphs in the new module definitions and scripts are written as `\uXXXX` escapes, so a tool
+  that strips private-use characters cannot silently empty a module.
+
+**Layer blur.** `hypr/layers.lua` has one blur rule per layer-shell namespace: `fuzzel`,
+`notifications` (mako) and `waybar`. `ignore_alpha = 0.5` keeps the blur off fully transparent
+pixels (rounded corners, mako's margins) and must stay below the alpha of the surface's own
+background, or the blur turns off. At the current alphas (0.92 to 0.95) the blur is barely
+visible; it starts to show if a background is made more transparent.
+
 ## Desktop tools
 
 Scripts in `scripts/`, linked into `~/.local/bin` by the manifest; binds are the "Desktop tools"
@@ -140,7 +190,8 @@ into `~/Videos/Recordings/`.
 
 **Scratchpad** (`Caps+S` show/hide, `Caps+Shift+S` send the focused window): Hyprland's native
 special workspace `special:scratch`, no pyprland. A window leaves it through the usual
-`Caps+Super+1..9`. It is a workspace, so windows tile in it; switching workspace hides it.
+`Caps+Super+1..9`. It is a workspace, so windows tile in it; it stays on top when you switch workspace, until
+`Caps+S` hides it.
 
 **Emoji** (`Super+Ctrl+Space`, `fz-emoji`): the list is `scripts/emoji.txt` (Unicode 18.0, no
 skin-tone variants; its header has the regeneration command). The emoji is typed into the focused

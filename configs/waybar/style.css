@@ -30,10 +30,18 @@ window#waybar {
 
 #clock { color: @fg; font-weight: bold; padding: 0 10px; }
 
+/* left and centre extras: plain text like the clock, no pill */
+#mpris { color: @fg; margin: 0 6px; }
+#mpris.paused { color: @comment; }
+#custom-weather { color: @fg; }
+#custom-weather.stale { color: @comment; }
+
 /* right side modules: pill spacing + per-module accent colors */
 #tray,
+#custom-updates,
 #wireplumber,
 #network,
+#cpu,
 #memory,
 #custom-language,
 #custom-gpu,
@@ -51,13 +59,22 @@ window#waybar {
 #custom-bluetooth { color: @blue; }
 #network { color: @cyan; }
 #network.disconnected { color: @red; }
+#cpu { color: @orange; }
+#cpu.warn { color: @yellow; }
+#cpu.crit { color: @red; }
 #custom-gpu { color: @green; }
 #memory { color: @purple; }
+#custom-updates { color: @cyan; }
+#custom-updates.stale { color: @comment; }
 #custom-language { color: @yellow; }
 #custom-notifications { color: @yellow; }
 #custom-notifications.none { color: @comment; }
 #custom-notifications.dnd  { color: @purple; }
 #custom-power { color: @red; padding: 0 10px; }
+
+/* group/hardware drawer: the group is only a container; cpu, memory and gpu keep
+   their own pills. */
+#hardware { margin: 0; padding: 0; background: transparent; }
 
 /* ── screen recording indicator (scripts/screenrec): hidden unless recording ── */
 #custom-recording {
