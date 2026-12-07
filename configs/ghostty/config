@@ -1,3 +1,15 @@
-# ~/.config/ghostty/config — entrypoint. Base first, then OS overrides.
-config-file = config-base
-config-file = config-os
+# ---- Shell ----  (command is set per-OS in config-os)
+
+# ---- Title / cursor ----
+title = "terminal"
+shell-integration-features = no-cursor
+cursor-style = block_hollow
+cursor-style-blink = true
+
+# ---- Font ----
+font-family = "JetBrainsMonoNL Nerd Font Mono"
+font-size = 13
+
+# ---- Theme ----
+theme = "TokyoNight Storm"
+background-opacity = 0.98
