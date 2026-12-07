@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Stub of the Proton VPN CLI (proton-vpn-cli, branch stable) for fz-vpn tests.
+# Messages copied from the CLI source. State is a file so connect/disconnect persist:
+#   FAKE_VPN_STATE_FILE (default $XDG_RUNTIME_DIR/fake-vpn-state): disconnected | connected
+# Modes: FAKE_VPN_MODE=ok|gui|signedout|free|fail
+set -euo pipefail
+printf '%s\n' "protonvpn $*" >>"${CALLS:-/dev/null}"
+mode=${FAKE_VPN_MODE:-ok}
+sf=${FAKE_VPN_STATE_FILE:-${XDG_RUNTIME_DIR:-/tmp}/fake-vpn-state}
+state=$(cat "$sf" 2>/dev/null || echo disconnected)
+[[ -n ${FAKE_VPN_DELAY:-} ]] && sleep "$FAKE_VPN_DELAY"
+if [[ $mode == gui ]]; then
+  printf 'Error: Proton VPN desktop app is currently running\nThe CLI and GUI cannot run simultaneously. Please close the GUI application and try again.\n'
+  exit 0   # the real CLI exits 0 here
+fi
+usage_error() { printf 'Error: %s\n\nTry '"'"'protonvpn %s --help'"'"' for more information.\n' "$1" "$2" >&2; exit 2; }
+case "${1:-}" in
+  status)
+    if [[ $state == connected ]]; then
+      printf 'Status: Connected\nServer: NO#12 in Oslo, Norway\nLoad: 23%%\nProtocol: wireguard\n'
+    else
+      echo 'Status: Disconnected'
+    fi ;;
+  connect)
+    [[ $mode == signedout ]] && usage_error "Authentication required.Please sign in with 'protonvpn signin' before connecting." connect
+    if [[ $mode == free && $# -gt 1 ]]; then
+      usage_error "Location selection is not available on the free plan. Please use 'protonvpn connect' to connect to available free servers or upgrade to choose your location." connect
+    fi
+    if [[ $mode == fail ]]; then
+      printf 'Error: Connection failed. Try connecting to a different server or check your network settings.\n\n' >&2; exit 1
+    fi
+    echo connected >"$sf"
+    if [[ ${2:-} == --country ]]; then printf 'Connected to %s#7 in Stub City, Stubland. \n' "$3"
+    else printf 'Connected to NO#12 in Oslo, Norway. \n'; fi
+    echo 'Your new IP address is 203.0.113.7.' ;;
+  disconnect) echo disconnected >"$sf"; echo 'Disconnected.' ;;
+  countries)
+    [[ $mode == signedout ]] && usage_error "Authentication required to view complete country list. Please sign in with 'protonvpn signin'" "countries list"
+    printf 'Country         Code\n--------------  ------\nNorway          NO\nUnited States   US\nSwitzerland     CH\nUnited Kingdom  GB\n' ;;
+  info) echo "Account: 'stubuser'" ;;
+  *) echo "stub protonvpn: unsupported: $*" >&2; exit 2 ;;
+esac

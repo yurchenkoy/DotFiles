@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Stub of the Proton Pass CLI 2.8.1 for the fz-pass tests. FAKE DATA ONLY.
+# Output shapes follow pass-cli source: commands/vault/list.rs, commands/item/list.rs,
+# commands/item/view.rs, main.rs. State: FAKE_PASS_STATE=ok|empty|loggedout|locked|rebooted
+set -euo pipefail
+printf '%s\n' "pass-cli $*" >>"${CALLS:-/dev/null}"
+state=${FAKE_PASS_STATE:-ok}
+[[ -n ${FAKE_PASS_DELAY:-} ]] && sleep "$FAKE_PASS_DELAY"
+case "$state" in
+  loggedout) echo "Error: This operation requires an authenticated client" >&2; exit 1 ;;
+  rebooted)  echo "Error: Local encryption key not found but local data exists. Forcing logout for security." >&2
+             echo "Run 'pass-cli login' to authenticate again." >&2; exit 1 ;;
+  locked)    echo "Error: Error listing vaults: session is locked (stub wording, real text unverified)" >&2; exit 1 ;;
+esac
+arg() { # arg NAME "$@" -> value following --NAME
+  local name=$1; shift
+  while (($#)); do [[ $1 == "--$name" ]] && { printf '%s' "${2:-}"; return; }; shift; done
+}
+case "${1:-} ${2:-}" in
+  "info "*)
+    printf -- '- Release track: stable\n- ID: FAKEUSERID\n- Username: stubuser\n- Email: stubuser@example.test\n- Session has lock: no\n' ;;
+  "vault list")
+    cat <<'JSON'
+{
+  "vaults": [
+    { "name": "Personal", "vault_id": "vaultA", "share_id": "shareA==" },
+    { "name": "Work", "vault_id": "vaultB", "share_id": "shareB==" }
+  ]
+}
+JSON
+    ;;
+  "item list")
+    [[ $state == empty ]] && { echo '{ "items": [], "folders": [] }'; exit 0; }
+    case "$(arg share-id "$@")" in
+      shareA==) cat <<'JSON'
+{
+  "items": [
+    { "id": "itemA1==", "share_id": "shareA==", "vault_id": "vaultA", "state": "Active", "flags": [],
+      "create_time": "2026-01-01T00:00:00", "modify_time": "2026-01-01T00:00:00", "last_use_time": null,
+      "title": "GitHub", "item_type": "login" },
+    { "id": "itemA2==", "share_id": "shareA==", "vault_id": "vaultA", "state": "Active", "flags": [],
+      "create_time": "2026-01-02T00:00:00", "modify_time": "2026-01-02T00:00:00", "last_use_time": "2026-02-03T04:05:06",
+      "folder_id": "folder1", "title": "Bank\twith tab", "item_type": "login" },
+    { "id": "itemA3==", "share_id": "shareA==", "vault_id": "vaultA", "state": "Active", "flags": [],
+      "create_time": "2026-01-03T00:00:00", "modify_time": "2026-01-03T00:00:00", "last_use_time": null,
+      "title": "", "item_type": "login" }
+  ],
+  "folders": [ { "folder_id": "folder1", "folder_name": "Banking", "parent_id": null } ]
+}
+JSON
+        ;;
+      shareB==) cat <<'JSON'
+{
+  "items": [
+    { "id": "itemB1==", "share_id": "shareB==", "vault_id": "vaultB", "state": "Active", "flags": [],
+      "create_time": "2026-01-01T00:00:00", "modify_time": "2026-01-01T00:00:00", "last_use_time": null,
+      "title": "email-only login", "item_type": "login" },
+    { "id": "itemB2==", "share_id": "shareB==", "vault_id": "vaultB", "state": "Active", "flags": [],
+      "create_time": "2026-01-01T00:00:00", "modify_time": "2026-01-01T00:00:00", "last_use_time": null,
+      "title": "Wi-Fi \"home\" it's — café ✓ 日本", "item_type": "login" },
+    { "id": "itemB3==", "share_id": "shareB==", "vault_id": "vaultB", "state": "Active", "flags": [],
+      "create_time": "2026-01-01T00:00:00", "modify_time": "2026-01-01T00:00:00", "last_use_time": null,
+      "title": "two\nlines $(id) `id`", "item_type": "login" }
+  ],
+  "folders": []
+}
+JSON
+        ;;
+      *) echo "Error: Error listing items" >&2; exit 1 ;;
+    esac ;;
+  "item view")
+    item=$(arg item-id "$@"); field=$(arg field "$@")
+    # shellcheck disable=SC2016  # the fake password contains a literal $x on purpose
+    case "$item/$field" in
+      itemA1==/password) echo 'FAKE-pw-GitHub æøå "quoted" $x' ;;
+      itemA1==/username) echo 'octo-stub' ;;
+      itemA1==/email)    echo 'octo@example.test' ;;
+      itemA1==/totp)     echo '123456' ;;
+      itemA2==/password) echo 'FAKE-pw-Bank' ;;
+      itemB1==/password) echo 'FAKE-pw-B1' ;;
+      itemB2==/password) echo 'FAKE-pw-B2' ;;
+      itemB1==/email)    echo 'only-email@example.test' ;;
+      */?*) echo "Error: Field does not exist: $field" >&2; exit 1 ;;
+      *) echo "Error: stub supports --field only" >&2; exit 1 ;;
+    esac ;;
+  *) echo "stub pass-cli: unsupported: $*" >&2; exit 2 ;;
+esac

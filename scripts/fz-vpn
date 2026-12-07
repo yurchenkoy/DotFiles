@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# fz-vpn — fuzzel menu over the official Proton VPN CLI (extra/proton-vpn-cli,
+# binary `protonvpn`): status, connect to the fastest server or to a country,
+# disconnect.
+#
+# The CLI refuses to run while the Proton VPN GTK app is open, and it has no
+# machine-readable output, so this script matches on its English messages
+# (taken from proton-vpn-cli source, branch stable). Sign in once in a terminal:
+# `protonvpn signin <username>`.
+set -euo pipefail
+
+readonly APP=fz-vpn
+PV_OUT=''
+
+notify() { notify-send -a "$APP" -t 5000 -- "$1" "${2:-}"; }
+
+die() {
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send -a "$APP" -u critical -- "$1" "${2:-}"
+  fi
+  printf '%s: %s %s\n' "$APP" "$1" "${2:-}" >&2
+  exit 1
+}
+
+need() {
+  local cmd
+  for cmd in "$@"; do
+    command -v "$cmd" >/dev/null 2>&1 || die "Missing dependency" "$cmd is not installed"
+  done
+}
+
+# First lines of the CLI output, without blank lines and "Try '... --help'" hints.
+brief() {
+  printf '%s\n' "$PV_OUT" | sed -e '/^[[:space:]]*$/d' -e '/^Try /d' -e 's/^Error: //' | head -n 4
+}
+
+# pv ARGS... — runs protonvpn, leaves stdout+stderr in PV_OUT, returns its status.
+# Exits with a notification for the two states no command can work in.
+pv() {
+  local rc=0
+  PV_OUT=$(protonvpn "$@" 2>&1) || rc=$?
+  case "$PV_OUT" in
+    # Printed on stdout with exit status 0 (proton/vpn/cli/__init__.py).
+    *"desktop app is currently running"*)
+      die "Proton VPN app is open" "The CLI cannot run beside it. Quit the app from its tray icon, then retry." ;;
+    *"Authentication required"*)
+      die "Proton VPN: not signed in" "Run 'protonvpn signin <username>' in a terminal." ;;
+  esac
+  return "$rc"
+}
+
+# do_connect LABEL [protonvpn connect args...]
+do_connect() {
+  local label=$1 id
+  shift
+  id=$(notify-send -a "$APP" -p -t 30000 -- "Proton VPN" "Connecting to $label…")
+  if pv connect "$@" && [[ $PV_OUT == *"Connected to "* ]]; then
+    notify-send -a "$APP" -r "$id" -t 5000 -- "Proton VPN connected" "$(brief)"
+  else
+    notify-send -a "$APP" -r "$id" -u critical -- "Proton VPN: not connected" "$(brief)"
+    exit 1
+  fi
+}
+
+do_disconnect() {
+  if pv disconnect; then
+    notify "Proton VPN" "Disconnected."
+  else
+    die "Proton VPN: disconnect failed" "$(brief)"
+  fi
+}
+
+# Second menu: country list from the CLI itself. `countries list` prints a
+# two-column table (Country, Code); rows end in a two-letter upper-case code.
+pick_country() {
+  local rows code
+  pv countries list || die "Proton VPN" "$(brief)"
+  rows=$(printf '%s\n' "$PV_OUT" | sed -nE 's/^(.*[^[:space:]])[[:space:]]+([A-Z]{2})$/\2\t\1/p')
+  [[ -n $rows ]] || die "Proton VPN" "Could not read the country list."
+  code=$(printf '%s\n' "$rows" | fuzzel --dmenu --only-match --cache=/dev/null \
+    --with-nth='{2}  ({1})' --accept-nth=1 --prompt='country  ') || exit 0
+  [[ $code =~ ^[A-Z]{2}$ ]] || exit 0
+  do_connect "$code" --country "$code"
+}
+
+main() {
+  need protonvpn fuzzel notify-send sed
+
+  pv status || die "Proton VPN" "$(brief)"
+  local status entries choice
+  status=$(printf '%s\n' "$PV_OUT" | grep -E '^(Status|Server|Load|Protocol): ' || true)
+  [[ -n $status ]] || status='Status: unknown'
+
+  if [[ $status == *"Status: Connected"* ]]; then
+    entries=$'Disconnect\nFastest server\nCountry…'
+  else
+    entries=$'Fastest server\nCountry…'
+  fi
+
+  choice=$(printf '%s\n' "$entries" | fuzzel --dmenu --only-match --cache=/dev/null \
+    --mesg="$status" --prompt='vpn  ') || exit 0
+
+  case "$choice" in
+    Disconnect) do_disconnect ;;
+    'Fastest server') do_connect "the fastest server" ;;
+    'Country…') pick_country ;;
+    *) exit 0 ;;
+  esac
+}
+
+main "$@"
