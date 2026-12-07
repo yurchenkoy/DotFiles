@@ -1,4 +1,4 @@
-{ "label": "lock", "action": "hyprlock", "text": "Lock", "keybind": "l" }
-{ "label": "suspend", "action": "systemctl suspend", "text": "Sleep", "keybind": "s" }
+{ "label": "lock", "action": "pidof hyprlock || hyprlock", "text": "Lock", "keybind": "l" }
+{ "label": "suspend", "action": "$HOME/.local/bin/lock-suspend", "text": "Sleep", "keybind": "s" }
 { "label": "reboot", "action": "systemctl reboot", "text": "Reboot", "keybind": "r" }
 { "label": "shutdown", "action": "systemctl poweroff", "text": "Shutdown", "keybind": "p" }
