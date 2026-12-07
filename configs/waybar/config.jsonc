@@ -6,15 +6,15 @@
     "height": 30,
     "spacing": 6,
 
-    "modules-left": ["hyprland/workspaces"],
-    "modules-center": ["clock"],
+    "modules-left": ["hyprland/workspaces", "mpris"],
+    "modules-center": ["clock", "custom/weather"],
     "modules-right": [
         "tray",
+        "custom/updates",
         "wireplumber",
         "custom/bluetooth",
         "network",
-        "custom/gpu",
-        "memory",
+        "group/hardware",
         "custom/language",
         "custom/notifications",
         "custom/power"
@@ -51,7 +51,9 @@
         "format": "{icon} {volume}%",
         "format-muted": "",
         "format-icons": ["", "", ""],
-        "on-click": "pavucontrol",
+        // Left: pick the output/input device. Right: the full mixer, toggled.
+        "on-click": "~/.local/bin/fz-audio",
+        "on-click-right": "~/.config/waybar/scripts/popup-toggle.sh org.pulseaudio.pavucontrol '' pavucontrol",
         "on-scroll-up": "wpctl set-volume @DEFAULT_AUDIO_SINK@ 2%+",
         "on-scroll-down": "wpctl set-volume @DEFAULT_AUDIO_SINK@ 2%-",
         "max-volume": 150
@@ -63,7 +65,35 @@
         "tooltip-format-wifi": "{ipaddr}/{cidr}  ({signalStrength}%)",
         "tooltip-format-ethernet": "{ipaddr}/{cidr}",
         "tooltip-format-disconnected": "Disconnected",
-        "on-click": "nm-connection-editor"
+        // Left: join/leave Wi-Fi. Right: the connection editor (profiles), toggled.
+        "on-click": "~/.local/bin/fz-wifi",
+        "on-click-right": "~/.config/waybar/scripts/popup-toggle.sh nm-connection-editor '^Network Connections$' nm-connection-editor"
     },
-    "memory": { "format": " {percentage}%", "tooltip-format": "{used:0.1f}G / {total:0.1f}G" }
+    "memory": { "format": " {percentage}%", "tooltip-format": "{used:0.1f}G / {total:0.1f}G" },
+
+    // Glyphs below are \uXXXX escapes on purpose: a literal private-use glyph can be
+    // stripped by a tool without anyone noticing (see scripts/notifications.sh).
+
+    // Follows the most recently active player (playerctld). Empty, so hidden, without
+    // one. Clicks are the module defaults: left play/pause, middle previous, right next.
+    "mpris": {
+        "format": "{status_icon} {dynamic}",
+        "format-stopped": "",
+        "status-icons": { "playing": "\uf04b", "paused": "\uf04c" },
+        "dynamic-order": ["title", "artist"],
+        "dynamic-len": 40,
+        "title-len": 30,
+        "tooltip-format": "{player}: {title}\n{artist} - {album}\n{position} / {length}"
+    },
+    "cpu": {
+        "interval": 5,
+        "format": "\uf4bc {usage}%",
+        "states": { "warn": 70, "crit": 90 }
+    },
+    // Drawer: cpu is always visible; memory and gpu slide out to its left on hover.
+    "group/hardware": {
+        "orientation": "inherit",
+        "drawer": { "transition-duration": 250, "transition-left-to-right": false },
+        "modules": ["cpu", "memory", "custom/gpu"]
+    }
 }

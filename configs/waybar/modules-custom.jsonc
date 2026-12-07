@@ -10,8 +10,29 @@
         "exec": "~/.config/waybar/scripts/bluetooth-devices.sh",
         "return-type": "json",
         "interval": 10,
+        "signal": 11,
         "tooltip": true,
-        "on-click": "blueman-manager"
+        // Left: connect/disconnect paired devices. Right: blueman (pairing), toggled.
+        "on-click": "~/.local/bin/fz-bluetooth",
+        "on-click-right": "~/.config/waybar/scripts/popup-toggle.sh blueman-manager '' blueman-manager"
+    },
+    // Hidden while there is nothing to update. Click: upgrade in a terminal, then refresh.
+    "custom/updates": {
+        "exec": "~/.config/waybar/scripts/updates.sh",
+        "return-type": "json",
+        "interval": 3600,
+        "signal": 10,
+        "hide-empty-text": true,
+        "tooltip": true,
+        "on-click": "ghostty -e sh -c 'paru; pkill -RTMIN+10 waybar; printf \"\\nDone. Press Enter to close. \"; read -r _'"
+    },
+    // Hidden while wttr.in cannot be reached and the cache is older than three hours.
+    "custom/weather": {
+        "exec": "~/.config/waybar/scripts/weather.sh",
+        "return-type": "json",
+        "interval": 1800,
+        "hide-empty-text": true,
+        "tooltip": true
     },
     "custom/language": {
         "exec": "~/.config/waybar/scripts/language.sh",
