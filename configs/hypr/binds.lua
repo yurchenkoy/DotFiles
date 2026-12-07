@@ -1,15 +1,18 @@
 local v = require("vars")
 local home, hyper = v.home, v.hyper
+local actions = require("actions") -- actions that need more than one dispatcher
 
--- Focus — Caps + h/j/k/l
+-- Focus — Caps + h/j/k/l. In a tabbed group h/l walk the tabs first, then leave the group
+-- (binds.movefocus_cycles_groupfirst in settings.lua).
 hl.bind(hyper .. " + h", hl.dsp.focus({ direction = "l" }))
 hl.bind(hyper .. " + l", hl.dsp.focus({ direction = "r" }))
 hl.bind(hyper .. " + k", hl.dsp.focus({ direction = "u" }))
 hl.bind(hyper .. " + j", hl.dsp.focus({ direction = "d" }))
 
 -- Move window — Caps + Super + h/j/k/l. group_aware merges into a group rather than swapping.
-hl.bind(hyper .. " + SUPER + h", hl.dsp.window.move({ direction = "l", group_aware = true }))
-hl.bind(hyper .. " + SUPER + l", hl.dsp.window.move({ direction = "r", group_aware = true }))
+-- h/l on a tab reorder it within its group first and move it out at the end of the bar.
+hl.bind(hyper .. " + SUPER + h", actions.move_or_reorder("l"))
+hl.bind(hyper .. " + SUPER + l", actions.move_or_reorder("r"))
 hl.bind(hyper .. " + SUPER + k", hl.dsp.window.move({ direction = "u", group_aware = true }))
 hl.bind(hyper .. " + SUPER + j", hl.dsp.window.move({ direction = "d", group_aware = true }))
 
@@ -52,6 +55,7 @@ hl.bind(hyper .. " + equal", hl.dsp.window.resize({ x = 50, y = 50, relative = t
 hl.bind(hyper .. " + bracketleft", hl.dsp.group.prev())
 hl.bind(hyper .. " + bracketright", hl.dsp.group.next())
 hl.bind(hyper .. " + SUPER + comma", hl.dsp.window.move({ out_of_group = true })) -- pop focused window back out of its group
+hl.bind(hyper .. " + period", hl.dsp.group.lock()) -- lock/unlock the group: nothing joins it, its tabs reorder but do not leave
 
 -- ── Monitors ──────────────────────────────────────────────────────────────
 hl.bind(hyper .. " + grave", hl.dsp.workspace.move({ monitor = "+1" })) -- move workspace to next monitor
