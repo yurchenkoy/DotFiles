@@ -13,7 +13,7 @@ Non-obvious things that cost time to work out. Each one is a decision you can ac
 - The format is picked at startup: switching needs a full logout/login, not `hyprctl reload`.
 - `movetoworkspacesilent` has no Lua equivalent. `silent` is not a valid key, and unknown keys are
   dropped *without error* when a valid one is present, so the naive port silently follows the
-  window; `hyprland.lua` re-focuses the previous workspace instead.
+  window; `binds.lua` re-focuses the previous workspace instead.
 - Scripted dispatches need the new form: `hyprctl dispatch 'hl.dsp.focus({ workspace = 3 })'`.
   `hl.dsp.exec_raw` is not a legacy escape hatch despite upstream suggestions — it execs a binary.
 - **`MOD3` must be uppercase.** The Lua key parser rejects `Mod3`, silently binding nothing.
@@ -37,7 +37,7 @@ mistake has already been made once.
 screens). It is in `packages/arch.txt`; without it Hyprland nags at startup.
 
 **Polkit agent.** GUI privilege prompts need an authentication agent running in the session.
-hyprland.lua walks a candidate list instead of one hardcoded path and starts the first that
+`autostart.lua` walks a candidate list instead of one hardcoded path and starts the first that
 exists; `hyprpolkitagent` (in `packages/arch.txt`) is the one used on Arch. With none installed
 the autostart fails silently and the prompts never appear.
 
@@ -45,7 +45,7 @@ the autostart fails silently and the prompts never appear.
 in `/usr/share/zsh/plugins/zsh-autosuggestions/` on Arch and `/usr/share/zsh-autosuggestions/` on
 some other distros (`configs/zsh/os-linux.zsh` tries both, and `common.zsh` guards the `source` —
 unguarded it errors on every shell start); `xremap` is `/usr/bin/xremap` from the AUR package on
-Arch, with a hand-placed `/usr/local/bin/xremap` as the fallback hyprland.lua also accepts.
+Arch, with a hand-placed `/usr/local/bin/xremap` as the fallback `autostart.lua` also accepts.
 
 **fuzzel** is the launcher (`Super+Space`) and the dmenu front-end for wrapper scripts.
 
@@ -72,7 +72,7 @@ Arch, with a hand-placed `/usr/local/bin/xremap` as the fallback hyprland.lua al
   Super→Ctrl block.
 - Started with `--mouse` so Cmd+click can become Ctrl+click. xremap then grabs the mouse and
   re-emits its events. If pointer or scroll behaviour ever looks off, drop `--mouse` in
-  hyprland.lua and the two `BTN_LEFT` lines in the config first.
+  `autostart.lua` and the two `BTN_LEFT` lines in the config first.
 - Cmd+Backspace can't see a selection, so with text selected it doesn't delete just the selection
   as on macOS.
 
