@@ -33,6 +33,9 @@ new_case() {
   mkdir -p "$H" "$R" "$BIN" "$STUB_STATE" "$C/elsewhere"
   : > "$LOG"
   cp -Rp "$REPO"/{setup.sh,scripts,configs,packages} "$R/"
+  # theme-apply's generated fragments (gitignored) exist in a deployed checkout. The copy
+  # must look like a fresh clone, or the tests pass or fail depending on where they run.
+  rm -f "$R"/configs/hypr/{colors.lua,hyprlock-colors.conf} "$R"/configs/waybar/colors.css
 
   local t p
   for t in $TOOLBOX; do
