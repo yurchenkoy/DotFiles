@@ -8,7 +8,7 @@ and the session you are sitting in is never sent a command.
 ## Run
 
 ```sh
-tests/ux/run                    # every scenario in scenarios/, about 90 s
+tests/ux/run                    # every scenario in scenarios/, about 3 min
 tests/ux/run 04-groups 06-float-toggle
 tests/ux/run path/to/draft.sh   # any scenario file
 tests/ux/run --list
@@ -85,7 +85,10 @@ shot 01-grouped                                # screenshot -> $UX_SHOTS/<scenar
 | `key CHORD…` | press chords: `capslock+h`, `capslock+leftmeta+3`, `leftmeta+leftshift+4`; `sleep:200` pauses |
 | `fire 'MOD3 + SUPER + 3'` | run a bind's action by chord name (also Lua-function binds), without keys |
 | `dsp 'hl.dsp.…'` | dispatch on the nested instance: setup shortcuts |
+| `app CLASS TITLE [SH]` | a foot window with any class and title (rules that match real apps); `SH` runs in it, e.g. to change the title later |
+| `gtk_app CLASS TITLE DIALOG_TITLE [MS]` | a GTK window that opens a transient child dialog after `MS` ms (`lib/gtk-dialog.py`) |
 | `cursor X Y`, `add_monitor NAME`, `close_all` | pointer position, one more headless output, close every window |
+| `set_monitor NAME WxH X [BAR]` | resize / place a headless output; `BAR` reserves pixels at the top like a panel |
 | `expect DESC CMD JQ [SHOW]` | poll `hyprctl -j CMD` until the jq expression is true (`w("a")` selects window a) |
 | `expect_win DESC NAME JQ` | the same on one test window |
 | `expect_active NAME`, `expect_ws N` | focus / active workspace, polled |
@@ -97,6 +100,7 @@ shot 01-grouped                                # screenshot -> $UX_SHOTS/<scenar
 | `ocr_contains DESC FILE TEXT [CROP]` | fuzzy "the text is visibly there" check |
 | `note LABEL VALUE` | report an observed value without asserting on it |
 | `jv CMD JQ`, `wj NAME JQ`, `geom NAME`, `active` | read values: `geom a` gives `x,y WxH` |
+| `layout`, `tabs NAME`, `lua EXPR` | all windows on one line; a group's tabs in bar order; a Lua expression evaluated in the nested config (for state `hyprctl` does not report, e.g. `…group.locked`) |
 | `nh …`, `nrun …` | raw `hyprctl` on the nested instance / a client inside it |
 | `bind_list`, `bind_dups` | the bind table and its duplicate chords |
 
@@ -111,6 +115,8 @@ Rules of thumb:
   at them.
 - A new program in a bind gets a stub first (`ln -s _stub lib/stubs/<name>`), unless it is
   harmless inside the nest and you checked.
+- Scenario variables share the shell with the rig: do not assign `P`, `T0`, `FAILS`, `CHECKS`,
+  `SHOT`, `SCENARIO` or anything starting with `RIG_` / `UX_`.
 - The keymap decides the key name. With `us(mac-iso)` the keysym `grave` is on the ISO key
   left of Z: press `capslock+102nd`, not `capslock+grave`.
 
@@ -143,13 +149,14 @@ unstubbed `pkill`/`killall`/`systemctl` would act for real, and absolute paths s
 - **No xremap.** It grabs real input devices, so it never runs in the nest. The Mac-style
   rewrites (`Super+C` to `Ctrl+C`, Cmd+click) are not tested; binds are tested as Hyprland sees
   them.
-- **No real apps.** Windows are `foot` terminals with a chosen class and title. Rules that
-  depend on how Brave, pavucontrol and friends behave need a look on the real desktop.
+- **No real apps.** Windows are `foot` terminals with a chosen class and title, plus one GTK
+  helper for transient dialogs. Rules that depend on how Brave, pavucontrol and friends behave
+  need a look on the real desktop.
 - **No pointer input.** `cursor X Y` places the pointer (and, unlike a real mouse with
   `follow_mouse = 0`, also focuses the window under it: re-focus by dispatch afterwards).
   Clicks, drags and scrolling are not available.
 - **OCR is fuzzy.** Small text needs a 5x upscale and still gets letters wrong.
-- No XWayland clients, no real monitor modes (always 1280x720 headless), no lock screen,
+- No XWayland clients, no real monitor modes (headless, 1280x720 unless `set_monitor`), no lock screen,
   suspend, idle or greeter, no animation feel or performance.
 - Screenshots are pixel-identical between runs on one machine (animations are off), but depend
   on fonts and GPU, so reference images are not checked in.

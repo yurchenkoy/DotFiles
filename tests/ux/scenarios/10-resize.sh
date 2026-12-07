@@ -26,10 +26,10 @@ key capslock+space
 expect_win "a floats" a .floating
 F0=$(geom a)
 W0=$(wj a '.size[0]') H0=$(wj a '.size[1]')
-note "a floating" "$F0 (a was the first window, mapped at 1260x700: it floats LARGER than the 1280x720 screen and hangs off the left edge)"
+note "a floating" "$F0"
 key capslock+equal
 expect_win "a grew by 50 x 50" a ".size == [$((W0 + 50)), $((H0 + 50))]"
 note "after Caps+=" "$(geom a) (it grows around its centre: 25 px on every side)"
 key capslock+minus
 check "a is back to its floating geometry" "$F0" "$(geom a)"
-shot 02-floating-a-off-screen
+shot 02-floating-a

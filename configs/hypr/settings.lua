@@ -11,8 +11,55 @@ hl.config({
 		follow_mouse = 0,
 	},
 
-	binds = { -- accordion: focus-cycling keeps working while fullscreen
+	binds = {
+		-- On a fullscreen window Caps+h/l step to the previous/next window of the workspace
+		-- instead of looking for a neighbour. The window you land on is fullscreen too only
+		-- because of misc.on_focus_under_fullscreen below; on its own this option leaves
+		-- fullscreen on the first press.
 		movefocus_cycles_fullscreen = true,
+		-- Inside a tabbed group Caps+h/l walk the tabs first and leave the group at its
+		-- ends, like an AeroSpace accordion.
+		movefocus_cycles_groupfirst = true,
+	},
+
+	-- Tabbed groups (Caps+, makes one). Bar: one filled tab per window, the current one in
+	-- the accent colour; a locked group (Caps+.) is orange on bar and border.
+	group = {
+		drag_into_group = 2, -- a mouse drag merges only when dropped on the bar, not anywhere
+		col = {
+			border_active = { colors = { c.blue, c.purple }, angle = 45 }, -- as general.col
+			border_inactive = c.bg_dark,
+			border_locked_active = c.orange,
+			border_locked_inactive = c.bg_dark,
+		},
+		groupbar = {
+			font_family = "CaskaydiaCove Nerd Font Mono", -- as fuzzel and mako
+			font_size = 12,
+			font_weight_active = "bold",
+			font_weight_inactive = "normal",
+			height = 24,
+			indicator_height = 0, -- the filled tab replaces the thin stripe
+			gradients = true, -- paints the tab background behind the title
+			gradient_rounding = 0, -- decoration.rounding is 0
+			rounding = 0,
+			gaps_in = 2,
+			gaps_out = 2,
+			keep_upper_gap = false,
+			text_padding = 8,
+			text_color = c.bg_dark, -- dark on the bright current tab
+			text_color_inactive = c.fg,
+			text_color_locked_active = c.bg_dark,
+			-- "inactive" is every tab that does not have keyboard focus, so in a group you
+			-- are not in, all tabs are inactive: orange text keeps a locked group
+			-- recognisable there.
+			text_color_locked_inactive = c.orange,
+			col = {
+				active = c.blue,
+				inactive = c.bg_high,
+				locked_active = c.orange,
+				locked_inactive = c.bg_high,
+			},
+		},
 	},
 
 	general = { -- note: rounding lives under decoration, not here
@@ -40,7 +87,12 @@ hl.config({
 		no_warps = true,
 	},
 
-	misc = {},
+	misc = {
+		-- A window that gets focus while another one is fullscreen takes the fullscreen
+		-- over (default: fullscreen is dropped). With movefocus_cycles_fullscreen this is
+		-- the accordion: Caps+F, then Caps+h/l flip through the windows full size.
+		on_focus_under_fullscreen = 1,
+	},
 
 	-- Hyprland 0.57 offers HDR to any fullscreen surface; Chromium accepts, so every
 	-- fullscreen toggle modesets the monitor and nvidia 620 stalls on the flip.

@@ -292,6 +292,48 @@ win() {
 	disown
 	wait_j clients "any(.[]; .class == \"$P$name\")" || bad "window $name did not map"
 }
+# app CLASS TITLE [SH_COMMAND]: a foot window with an arbitrary class (no ux. prefix) and title,
+# for rules that match real app classes or titles. SH_COMMAND runs inside it (default: sleep);
+# use it to change the title later:  app ux.late x 'sleep 1; printf "\033]2;New title\007"; sleep 3600'
+app() {
+	nrun setsid foot -T "$2" -a "$1" sh -c "${3:-exec sleep 3600}" >>"$RIG_OUT/clients.log" 2>&1 &
+	disown
+	wait_j clients "any(.[]; .class == \"$1\")" || bad "window $1 did not map"
+}
+# gtk_app CLASS TITLE DIALOG_TITLE [DELAY_MS]: a GTK window that opens a transient (child) dialog
+# after DELAY_MS (default 400). Returns once the parent is mapped; wait for the dialog yourself.
+gtk_app() {
+	nrun setsid python3 "$UX_LIB/gtk-dialog.py" --app-id "$1" --title "$2" --dialog-title "$3" \
+		--delay "${4:-400}" --seconds 120 >>"$RIG_OUT/clients.log" 2>&1 &
+	disown
+	wait_j clients "any(.[]; .class == \"$1\" and .title == \"$2\")" || bad "gtk window $1 did not map"
+}
+# set_monitor NAME WxH X [BAR]: change a headless output's size and position; BAR reserves that
+# many pixels at the top, as a panel would (the rig runs no waybar).
+set_monitor() {
+	local r
+	r=$(nh eval "hl.monitor({ output = \"$1\", mode = \"$2@60\", position = \"${3}x0\", scale = \"1\", reserved_area = { top = ${4:-0} } })" 2>&1)
+	[[ $r == ok ]] || bad "set_monitor $*" "$r"
+	wait_j monitors "any(.[]; .name == \"$1\" and \"\(.width)x\(.height)\" == \"$2\" and .x == $3 and .reserved[1] == ${4:-0})" ||
+		bad "monitor $1 did not become $2 at x=$3" "$(jv monitors '[.[] | "\(.name) \(.width)x\(.height)+\(.x) reserved \(.reserved)"] | join("  ")')"
+}
+# layout: every window on one line, sorted: "name:x,y WxH [F][P] gN" (F floating, P pinned, N tabs)
+layout() {
+	jv clients '[.[] | "\(.class | ltrimstr("ux.")):\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1])\(if .floating then " F" else "" end)\(if .pinned then " P" else "" end)\(if (.grouped | length) > 0 then " g\(.grouped | length)" else "" end)"] | sort | join("  ")'
+}
+# tabs NAME: the tabs of NAME's group in bar order, e.g. "a b c"
+tabs() {
+	jv clients "(w(\"$1\") | .grouped) as \$g | [\$g[] as \$a | (.[] | select(.address == \$a) | .class | ltrimstr(\"ux.\"))] | join(\" \")"
+}
+# lua EXPR: value of a Lua expression in the nested instance's config state, for what hyprctl
+# does not report.   lua 'hl.get_window("class:ux.a").group.locked'
+lua() {
+	local r
+	rm -f "$RIG_OUT/lua.out"
+	r=$(nh eval "local f = io.open(os.getenv('RIG_OUT') .. '/lua.out', 'w'); f:write(tostring($1)); f:close()" 2>&1)
+	[[ $r == ok ]] || { bad "lua $1" "$r"; return 1; }
+	cat "$RIG_OUT/lua.out"
+}
 # close_all: close every window of the nested instance (by the PIDs the nested compositor reports)
 close_all() {
 	local p

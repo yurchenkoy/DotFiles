@@ -2,7 +2,7 @@
 #: Kind: asserts, plus a visual check of the groupbar.
 #: Tabbed groups: Caps+, makes the focused window a group (or dissolves the group), new
 #: windows opened on a focused group join it, Caps+[ and Caps+] cycle the tabs (wrapping),
-#: Caps+Super+, pops the current tab out.
+#: Caps+Super+, pops the current tab out. Caps+h/l also walk the tabs.
 
 win a "Alpha window"
 step "Caps+,: the window becomes a one-window group"
@@ -35,9 +35,11 @@ key capslock+bracketright
 expect_active b
 shot 02-tab-b-current
 
-step "Caps+h/l treat the group as one tile (documents: movefocus_cycles_groupfirst is off)"
+step "Caps+h/l walk the tabs too (movefocus_cycles_groupfirst; details in 14-group-focus-walk)"
 key capslock+l
-check "focus stays on b: no other tile" b "$(active)"
+expect_active c "Caps+l: the next tab"
+key capslock+h
+expect_active b "Caps+h: back"
 
 step "Caps+Super+,: the current tab pops out and is tiled next to the group"
 events_mark
