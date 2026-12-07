@@ -1,0 +1,51 @@
+# Arch packages from the official repos: what the configs in this repo need.
+# One package per line; `#` starts a comment. setup.sh installs whatever is missing
+# with `pacman -S --needed`. This is not the machine's full package set: drivers,
+# games and one-off tools stay out. AUR packages are in aur.txt.
+
+# --- shell and CLI ---
+zsh
+zsh-autosuggestions
+zsh-completions
+starship
+neovim
+eza
+fd
+fzf
+ripgrep
+zoxide
+tree
+git
+github-cli
+nodejs
+npm
+dotnet-sdk
+python                    # waybar scripts; venv helpers in zsh
+
+# --- terminal and fonts ---
+ghostty
+ttf-jetbrains-mono-nerd
+ttf-cascadia-code-nerd
+ttf-nerd-fonts-symbols    # full-size Waybar icons; the Mono variants squish glyphs
+
+# --- desktop (Hyprland) ---
+hyprland
+hyprland-guiutils
+hyprpolkitagent           # polkit agent started from hyprland.lua
+hyprlock                  # wlogout's Lock button
+swaybg                    # wallpaper (scripts/wallpaper-init)
+fuzzel                    # launcher + dmenu front-end
+mako                      # notifications
+libnotify                 # notify-send
+grim
+slurp
+swappy                    # screenshots + annotate
+wl-clipboard              # screenshots to clipboard; nvim system clipboard
+pavucontrol               # Waybar audio click
+wireplumber               # wpctl
+bluez-utils               # bluetoothctl: Waybar Bluetooth module
+blueman                   # Waybar Bluetooth click
+upower                    # Bluetooth battery in Waybar
+nm-connection-editor      # Waybar network click
+greetd
+greetd-tuigreet           # login

@@ -1,146 +1,255 @@
 #!/usr/bin/env zsh
-# dotfiles-distribute — deploy configs from the repo to their live locations (OS-aware).
+# dotfiles-distribute — make the live paths match the manifest (scripts/lib/config-map.zsh).
 #
-# Most records are LINKED: the live path becomes a symlink into the repo, so there is
-# one copy of every config and a repo edit is live immediately. Records marked `copy`
-# in the config map are still copied, for apps that would clobber a symlink.
+# After a run, every record for this OS is deployed and nothing else points into the repo:
+#   • link records  the live path is a symlink into the repo.
+#   • copy records  the live path is a copy of the repo's (apps that would clobber a link).
+#   • stale links   symlinks into the repo that no record claims are removed. They are
+#                   found two ways: from the state file (what the last run deployed), and
+#                   by scanning the usual config roots (so links from before the state
+#                   file existed, or from an older repo layout, go too).
 #
-# Re-running is a no-op. A real file or directory sitting where a symlink belongs is
-# moved aside to <path>.bak rather than deleted — this runs against a live desktop.
+# Only symlinks are ever deleted. A real file or directory in the way of a record is
+# moved to the backup directory, never removed:
+#   state    ${XDG_STATE_HOME:-~/.local/state}/dotfiles/deployed
+#   backups  ${XDG_STATE_HOME:-~/.local/state}/dotfiles/backup/<timestamp>/<path under ~>
 #
-# --prune deletes symlinks that point into the repo but that no record claims
-# (left over when a record is removed or moved). It never touches real files.
+# The repo is wherever this script really lives, so it works through the ~/.local/bin
+# symlink and from any directory.
 #
-# Usage: dotfiles-distribute [--dry-run] [--force] [--prune]
+# Usage: dotfiles-distribute [--check | --dry-run] [--yes]
+#   (no flag)   show the plan, ask, apply. Re-running when nothing changed does nothing.
+#   --yes       apply without asking
+#   --dry-run   show the plan and change nothing
+#   --check     report drift only; exit 1 if a run would change anything, else 0
+# Exit: 0 ok · 1 drift (--check) or a failed step · 2 bad usage or manifest · 3 cancelled
 set -euo pipefail
 
-if [[ -n "${DOTFILES_DIR:-}" ]]; then REPO_DIR="$DOTFILES_DIR"
-else
-  REPO_DIR=$(find "$HOME/Documents" -maxdepth 3 -type d -name "DotFiles" 2>/dev/null | head -1)
-  [[ -z "$REPO_DIR" || ! -f "$REPO_DIR/setup.sh" ]] && { echo "  ✖  DotFiles repo not found; set \$DOTFILES_DIR."; exit 1; }
-fi
-REPO_DIR="${REPO_DIR:A}"
+REPO_DIR="${0:A:h:h}"
 source "$REPO_DIR/scripts/lib/config-map.zsh"
 
-DRY_RUN=0; FORCE=0; PRUNE=0
+CHECK=0; DRY_RUN=0; YES=0
 for a in "$@"; do
   case "$a" in
-    --dry-run) DRY_RUN=1 ;;
-    --force)   FORCE=1 ;;
-    --prune)   PRUNE=1 ;;
-    *) echo "  ✖  unknown flag: $a"; exit 1 ;;
+    --check)       CHECK=1 ;;
+    --dry-run)     DRY_RUN=1 ;;
+    --yes|--force) YES=1 ;;     # --force: the old name, kept so muscle memory still works
+    -h|--help)     sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; exit 0 ;;
+    *) print -u2 -r -- "  ✖  unknown flag: $a (try --help)"; exit 2 ;;
   esac
 done
-YELLOW='\033[1;33m'; GREEN='\033[0;32m'; CYAN='\033[0;36m'; DIM='\033[2m'; RESET='\033[0m'
-echo "\n${CYAN}═══ dotfiles-distribute ($(df_os)) ════════════════${RESET}"
-[[ $DRY_RUN -eq 1 ]] && echo "  ${YELLOW}DRY RUN${RESET}"
+(( CHECK && DRY_RUN )) && { print -u2 -r -- "  ✖  --check and --dry-run are separate modes; pick one"; exit 2; }
 
-typeset -A SEL=(); typeset -a LABELS=(); typeset -A LTYPE LREPO LLIVE LMODE
-collect_meta(){ LABELS+=("$1"); LTYPE[$1]="$2"; LREPO[$1]="$3"; LLIVE[$1]="$4"; LMODE[$1]="$5"; }
-df_each collect_meta
+OS="$(df_os)" || exit 2
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
+STATE_FILE="$STATE_DIR/deployed"
+BACKUP_DIR="$STATE_DIR/backup/$(date +%Y-%m-%dT%H-%M-%S)"
 
-# ── --prune: delete symlinks into the repo that no record claims ──────────────
-# Only symlinks whose target is inside the repo are candidates, so this can never
-# delete a real file. Honors --dry-run (list only) and --force (no confirmation).
-if [[ $PRUNE -eq 1 ]]; then
-  typeset -A CLAIMED=(); for l in "${LABELS[@]}"; do CLAIMED[${LLIVE[$l]}]=1; done
-  typeset -a ORPHANS=()
-  echo "  ${CYAN}orphans${RESET} (symlinks into the repo with no record):"
-  while IFS= read -r link; do
-    [[ -n "${CLAIMED[$link]:-}" ]] && continue
-    # readlink, not :A — a symlink whose target the repo no longer has is exactly
-    # what this is looking for, and :A cannot resolve a broken link.
-    tgt="$(readlink "$link")"
-    [[ "$tgt" == "$REPO_DIR"/* ]] || continue
-    [[ -e "$link" ]] || tgt="$tgt (dangling)"
-    echo "  ${YELLOW}-${RESET}  $link ${DIM}→ ${tgt#$REPO_DIR/}${RESET}"
-    ORPHANS+=("$link")
-  done < <(
-    find "$HOME" -maxdepth 1 -type l 2>/dev/null
-    find "$HOME/.config" -maxdepth 2 -type l 2>/dev/null
-    if [[ -d "$HOME/Library/Application Support" ]]; then
-      find "$HOME/Library/Application Support" -maxdepth 2 -type l 2>/dev/null
-    fi
-  )
-  [[ ${#ORPHANS[@]} -eq 0 ]] && { echo "  ${GREEN}✔${RESET}  none"; exit 0; }
-  [[ $DRY_RUN -eq 1 ]] && exit 0
-  if [[ $FORCE -eq 0 ]]; then echo -n "  Remove? (y/N) "; read -r r; [[ "$r" != [yY] ]] && { echo "  Cancelled."; exit 0; }; fi
-  for link in "${ORPHANS[@]}"; do
-    rm "$link"; echo "  ${GREEN}✔${RESET}  removed $link"
-    # Drop the parent if that emptied it (e.g. ~/.config/environment.d/); rmdir refuses non-empty dirs.
-    [[ "${link:h}" != "$HOME" && "${link:h}" != "$HOME/.config" ]] && rmdir "${link:h}" 2>/dev/null || true
+YELLOW=$'\033[1;33m'; GREEN=$'\033[0;32m'; RED=$'\033[0;31m'; CYAN=$'\033[0;36m'; DIM=$'\033[2m'; RESET=$'\033[0m'
+say()  { print -r -- "$@" }
+tilde() { [[ "$1" == "$HOME"/* ]] && print -r -- "~/${1#$HOME/}" || print -r -- "$1" }
+
+say ""
+say "${CYAN}═══ dotfiles-distribute ($OS) ════════════════${RESET}"
+say "  ${DIM}repo: $REPO_DIR${RESET}"
+(( DRY_RUN )) && say "  ${YELLOW}DRY RUN${RESET} ${DIM}nothing will be changed${RESET}"
+(( CHECK ))   && say "  ${YELLOW}CHECK${RESET} ${DIM}nothing will be changed${RESET}"
+
+# ── manifest ──────────────────────────────────────────────────────────────────
+typeset -a TARGETS=()                 # this OS's targets, in manifest order
+typeset -A MODE=() SRC=()             # target → mode, absolute source
+typeset -A ROOTS=()                   # directories to scan for stale links
+bad=0
+load_record() {
+  local mode="$1" src="$REPO_DIR/$2" dst="$3"
+  if [[ "$mode" != link && "$mode" != copy ]]; then
+    say "  ${RED}✖${RESET}  manifest: unknown mode '$mode' for $dst"; bad=1; return 0
+  fi
+  if [[ "$dst" != /* ]]; then say "  ${RED}✖${RESET}  manifest: target is not absolute: $dst"; bad=1; return 0; fi
+  if [[ ! -e "$src" ]]; then say "  ${RED}✖${RESET}  manifest: source not in repo: $2"; bad=1; return 0; fi
+  if [[ -n "${MODE[$dst]:-}" ]]; then say "  ${RED}✖${RESET}  manifest: two records claim $dst"; bad=1; return 0; fi
+  TARGETS+=("$dst"); MODE[$dst]="$mode"; SRC[$dst]="$src"
+}
+df_each load_record "$OS"
+for t in "${TARGETS[@]}"; do
+  p="${t:h}"
+  while [[ "$p" != / && "$p" != "$HOME" ]]; do
+    [[ -n "${MODE[$p]:-}" ]] && { say "  ${RED}✖${RESET}  manifest: $t is inside another record's target $p"; bad=1; }
+    p="${p:h}"
   done
-  exit 0
+done
+(( bad )) && exit 2
+
+# Scan roots: the usual places plus the parent of every target of ANY OS's records.
+add_root() { ROOTS[${3:h}]=1 }
+df_each add_root linux; df_each add_root macos
+typeset -a DEEP_ROOTS=( "$HOME/.config" "$HOME/Library/Application Support" "$HOME/Library/Preferences" )
+ROOTS[$HOME]=1; ROOTS[$HOME/.local/bin]=1
+for r in "${DEEP_ROOTS[@]}"; do ROOTS[$r]=1; done
+
+# ── helpers ───────────────────────────────────────────────────────────────────
+# Where a symlink points, as an absolute normalised path (the target need not exist).
+link_dest() {
+  local t; t="$(readlink "$1")"
+  [[ "$t" == /* ]] || t="${1:h}/$t"
+  print -r -- "${t:a}"
+}
+in_repo() { [[ "$1" == "$REPO_DIR"/* ]] }
+same_content() {      # same_content <repo source> <live copy>
+  if [[ -d "$1" ]]; then [[ -d "$2" && ! -L "$2" ]] && diff -rq "$1" "$2" >/dev/null 2>&1
+  else [[ -f "$2" && ! -L "$2" ]] && cmp -s "$1" "$2"; fi
+}
+
+# ── plan: stale links ─────────────────────────────────────────────────────────
+typeset -a STALE=()                   # symlinks to remove
+typeset -A STALE_SEEN=() STALE_WHY=()
+typeset -a NOTES=()
+add_stale() {
+  [[ -n "${STALE_SEEN[$1]:-}" ]] && return 0
+  STALE_SEEN[$1]=1; STALE+=("$1"); STALE_WHY[$1]="$2"
+}
+
+# (a) what the last run deployed and the manifest no longer claims
+if [[ -r "$STATE_FILE" ]]; then
+  while IFS=$'\t' read -r s_mode s_target s_dest; do
+    [[ -z "$s_mode" || "$s_mode" == \#* || -z "$s_target" ]] && continue
+    [[ -n "${MODE[$s_target]:-}" ]] && continue
+    if [[ -L "$s_target" ]]; then
+      d="$(link_dest "$s_target")"
+      if [[ "$d" == "$s_dest" ]] || in_repo "$d"; then add_stale "$s_target" "record removed"
+      else NOTES+=("no longer managed, now points elsewhere (left alone): $(tilde "$s_target")"); fi
+    elif [[ -e "$s_target" ]]; then
+      NOTES+=("no longer managed, real file left in place: $(tilde "$s_target")")
+    fi
+  done < "$STATE_FILE"
 fi
 
-# ── selection ─────────────────────────────────────────────────────────────────
-if [[ $FORCE -eq 1 ]]; then for l in "${LABELS[@]}"; do SEL[$l]=1; done
-elif command -v fzf &>/dev/null; then
-  chosen=$(printf '%s\n' "${LABELS[@]}" | fzf --multi --height=~60% --layout=reverse --border=rounded \
-    --prompt="  distribute > " --header="Tab·toggle Ctrl-A·all Enter·confirm" \
-    --bind="ctrl-a:select-all,ctrl-d:deselect-all") || { echo "  Cancelled."; exit 0; }
-  [[ -z "$chosen" ]] && { echo "  Nothing selected."; exit 0; }
-  while IFS= read -r l; do SEL[$l]=1; done <<< "$chosen"
-else for l in "${LABELS[@]}"; do SEL[$l]=1; done; fi
+# (b) any symlink into the repo, in the scan roots, that no record claims
+scan() {              # scan <dir> <maxdepth>
+  [[ -d "$1" ]] || return 0
+  # A root that is itself a link into the repo is handled as a link, never walked.
+  [[ -L "$1" ]] && in_repo "$(link_dest "$1")" && return 0
+  local link
+  while IFS= read -r -d '' link; do
+    [[ -n "${MODE[$link]:-}" ]] && continue
+    in_repo "$(link_dest "$link")" || continue
+    add_stale "$link" "no record claims it"
+  done < <(find "$1/" -maxdepth "$2" -type l -print0 2>/dev/null)
+}
+for r in "${(@k)ROOTS}"; do scan "$r" 1; done
+for r in "${DEEP_ROOTS[@]}"; do scan "$r" 2; done
+STALE=("${(@o)STALE}")
 
-# ── plan ──────────────────────────────────────────────────────────────────────
-typeset -A ACTION=(); work=0
-for l in "${LABELS[@]}"; do
-  [[ -z "${SEL[$l]:-}" ]] && continue
-  src="$REPO_DIR/${LREPO[$l]}"; dst="${LLIVE[$l]}"; mode="${LMODE[$l]}"; kind="${LTYPE[$l]}"
-  [[ ! -e "$src" ]] && { echo "  ${YELLOW}⚠${RESET}  not in repo: $l"; continue; }
-
-  if [[ "$mode" == link ]]; then
-    if [[ -L "$dst" && "${dst:A}" == "${src:A}" ]]; then
-      ACTION[$l]=ok; echo "  ${GREEN}✔${RESET}  linked: $l"
-    elif [[ -e "$dst" || -L "$dst" ]]; then
-      ACTION[$l]=backup; work=1
-      echo "  ${YELLOW}~${RESET}  $l ${DIM}→ back up $dst to $dst.bak, then link${RESET}"
-    else
-      ACTION[$l]=link; work=1; echo "  ${GREEN}+${RESET}  link: $dst"
-    fi
+# ── plan: records ─────────────────────────────────────────────────────────────
+typeset -A ACTION=() WAS=()           # target → ok | link | relink | backup-link | copy | backup-copy
+work=0
+for dst in "${TARGETS[@]}"; do
+  src="${SRC[$dst]}"
+  if [[ "${MODE[$dst]}" == link ]]; then
+    if [[ -L "$dst" ]]; then
+      cur="$(readlink "$dst")"
+      if [[ "$cur" == "$src" ]]; then ACTION[$dst]=ok
+      else
+        ACTION[$dst]=relink; WAS[$dst]="$cur"
+        [[ -e "$dst" ]] || WAS[$dst]="$cur, dangling"
+      fi
+    elif [[ -e "$dst" ]]; then ACTION[$dst]=backup-link
+    else ACTION[$dst]=link; fi
   else
-    if [[ ! -e "$dst" ]]; then ACTION[$l]=copy; work=1; echo "  ${GREEN}+${RESET}  new: $dst"
-    elif [[ "$kind" == file ]]; then
-      if diff -q "$src" "$dst" &>/dev/null; then ACTION[$l]=ok; echo "  ${GREEN}✔${RESET}  up to date: $l"
-      else
-        ACTION[$l]=copy; work=1; echo "  ${YELLOW}~${RESET}  changed: $dst"
-        diff --unified=2 --color=always "$dst" "$src" | sed 's/^/      /' || true
-      fi
-    else
-      d=$(rsync -ancO --delete --out-format="%n" "$src/" "$dst/" 2>/dev/null || true)
-      if [[ -z "$d" ]]; then ACTION[$l]=ok; echo "  ${GREEN}✔${RESET}  up to date: $l"
-      else
-        ACTION[$l]=copy; work=1; echo "  ${YELLOW}~${RESET}  dir changed: $dst"
-        echo "$d" | sed 's/^/      /'
-      fi
-    fi
+    if [[ -L "$dst" ]]; then ACTION[$dst]=relink-copy; WAS[$dst]="$(readlink "$dst")"
+    elif [[ ! -e "$dst" ]]; then ACTION[$dst]=copy
+    elif same_content "$src" "$dst"; then ACTION[$dst]=ok
+    else ACTION[$dst]=backup-copy; fi
   fi
+  [[ "${ACTION[$dst]}" == ok ]] || work=1
 done
+(( ${#STALE[@]} )) && work=1
 
-[[ $work -eq 0 ]] && { echo "  ${GREEN}Nothing to do.${RESET}"; exit 0; }
-[[ $DRY_RUN -eq 1 ]] && exit 0
-if [[ $FORCE -eq 0 ]]; then echo -n "  Apply? (y/N) "; read -r r; [[ "$r" != [yY] ]] && { echo "  Cancelled."; exit 0; }; fi
-
-# ── apply ─────────────────────────────────────────────────────────────────────
-for l in "${LABELS[@]}"; do
-  case "${ACTION[$l]:-}" in ok|"") continue ;; esac
-  src="$REPO_DIR/${LREPO[$l]}"; dst="${LLIVE[$l]}"; kind="${LTYPE[$l]}"
-  mkdir -p "${dst:h}"
-  case "${ACTION[$l]}" in
-    backup)
-      bak="$dst.bak"
-      [[ -e "$bak" || -L "$bak" ]] && bak="$dst.$(date +%Y%m%d%H%M%S).bak"
-      mv "$dst" "$bak"
-      echo "  ${YELLOW}↳${RESET}  backed up → $bak"
-      ln -s "$src" "$dst"; echo "  ${GREEN}✔${RESET}  linked $dst"
-      ;;
-    link) ln -s "$src" "$dst"; echo "  ${GREEN}✔${RESET}  linked $dst" ;;
-    copy)
-      if [[ "$kind" == dir ]]; then mkdir -p "$dst"; rsync -acO --delete "$src/" "$dst/"
-      else cp "$src" "$dst"; fi
-      echo "  ${GREEN}✔${RESET}  copied → $dst"
-      ;;
+# ── show the plan ─────────────────────────────────────────────────────────────
+n_ok=0
+for dst in "${TARGETS[@]}"; do
+  t="$(tilde "$dst")"; s="${SRC[$dst]#$REPO_DIR/}"
+  case "${ACTION[$dst]}" in
+    ok)          n_ok=$(( n_ok + 1 )) ;;
+    link)        say "  ${GREEN}+${RESET}  missing: $t ${DIM}→ link to $s${RESET}" ;;
+    relink)      say "  ${YELLOW}~${RESET}  wrong target: $t ${DIM}(was → ${WAS[$dst]}) → relink to $s${RESET}" ;;
+    backup-link) say "  ${YELLOW}~${RESET}  real file in the way: $t ${DIM}→ move to backup, link to $s${RESET}" ;;
+    copy)        say "  ${GREEN}+${RESET}  missing: $t ${DIM}→ copy of $s${RESET}" ;;
+    relink-copy) say "  ${YELLOW}~${RESET}  symlink where a copy belongs: $t ${DIM}(was → ${WAS[$dst]}) → copy of $s${RESET}" ;;
+    backup-copy) say "  ${YELLOW}~${RESET}  differs from the repo: $t ${DIM}→ move to backup, copy of $s (or keep the live one: dotfiles-collect)${RESET}" ;;
   esac
 done
-echo "  ${GREEN}Done.${RESET} Restart your shell or: source ~/.zshrc"
+for l in "${STALE[@]}"; do
+  d="$(readlink "$l")"; [[ -e "$l" ]] || d="$d, dangling"
+  say "  ${YELLOW}-${RESET}  stale link: $(tilde "$l") ${DIM}(→ $d; ${STALE_WHY[$l]}) → remove${RESET}"
+done
+for n in "${NOTES[@]}"; do say "  ${DIM}·  $n${RESET}"; done
+say "  ${GREEN}✔${RESET}  $n_ok of ${#TARGETS[@]} records in place"
+
+if (( CHECK )); then
+  (( work )) && { say "  ${RED}Drift.${RESET} Run dotfiles-distribute to fix it."; exit 1; }
+  say "  ${GREEN}Clean.${RESET}"; exit 0
+fi
+
+# ── state file: what is deployed after this run ───────────────────────────────
+write_state() {
+  local new dst
+  new="# Written by dotfiles-distribute: what it deployed (mode, live path, source). Do not edit."$'\n'
+  for dst in "${TARGETS[@]}"; do new+="${MODE[$dst]}"$'\t'"$dst"$'\t'"${SRC[$dst]}"$'\n'; done
+  [[ -r "$STATE_FILE" && "$(<"$STATE_FILE")"$'\n' == "$new" ]] && return 0
+  mkdir -p "$STATE_DIR"
+  print -rn -- "$new" > "$STATE_FILE.tmp" && mv -f "$STATE_FILE.tmp" "$STATE_FILE"
+}
+
+if (( ! work )); then
+  say "  ${GREEN}Nothing to do.${RESET}"
+  (( DRY_RUN )) || write_state
+  exit 0
+fi
+(( DRY_RUN )) && exit 0
+if (( ! YES )); then
+  print -n -- "  Apply? (y/N) "
+  r=""; read -r r || true
+  [[ "$r" == [yY] ]] || { say "  Cancelled. Nothing was changed."; exit 3; }
+fi
+
+# ── apply ─────────────────────────────────────────────────────────────────────
+backup() {            # move a real file or directory out of the way; never delete it
+  local to
+  if [[ "$1" == "$HOME"/* ]]; then to="$BACKUP_DIR/${1#$HOME/}"; else to="$BACKUP_DIR/${1#/}"; fi
+  mkdir -p "${to:h}"
+  mv "$1" "$to"
+  say "  ${YELLOW}↳${RESET}  backed up $(tilde "$1") ${DIM}→ $(tilde "$to")${RESET}"
+}
+copy_in() {           # copy_in <repo source> <live path>; the live path does not exist
+  if [[ -d "$1" ]]; then cp -R "$1" "$2"; else cp "$1" "$2"; fi
+}
+
+# Stale links go first: one of them may be a directory link sitting where a record
+# now needs a real directory.
+for l in "${STALE[@]}"; do
+  [[ -L "$l" ]] || continue
+  rm -f "$l"; say "  ${GREEN}✔${RESET}  removed stale link $(tilde "$l")"
+  # Drop the parent if that emptied it (rmdir refuses anything else), unless it is a
+  # scan root: a directory a record deploys into, or one of the fixed ones.
+  p="${l:h}"
+  [[ -n "${ROOTS[$p]:-}" ]] || rmdir "$p" 2>/dev/null || true
+done
+
+for dst in "${TARGETS[@]}"; do
+  src="${SRC[$dst]}"; act="${ACTION[$dst]}"
+  [[ "$act" == ok ]] && continue
+  mkdir -p "${dst:h}"
+  case "$act" in
+    relink|relink-copy) rm -f "$dst" ;;
+    backup-link|backup-copy) backup "$dst" ;;
+  esac
+  case "$act" in
+    link|relink|backup-link)
+      ln -s "$src" "$dst"; say "  ${GREEN}✔${RESET}  linked $(tilde "$dst")" ;;
+    copy|relink-copy|backup-copy)
+      copy_in "$src" "$dst"; say "  ${GREEN}✔${RESET}  copied → $(tilde "$dst")" ;;
+  esac
+done
+write_state
+say "  ${GREEN}Done.${RESET}"
