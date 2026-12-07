@@ -3,7 +3,7 @@ source "$TESTS/lib-tools.zsh"
 new_case linux            # tests/lib.zsh: fake $HOME + repo copy, for theme-apply and the manifest
 
 # 1. every new script parses, and is shellcheck-clean where shellcheck exists.
-TOOL_SCRIPTS=(lock-suspend clip-menu ocr-region screenrec fz-emoji fz-pass fz-vpn)
+TOOL_SCRIPTS=(lock-suspend clip-menu ocr-region screenrec fz-emoji fz-pass fz-vpn fz-keys)
 for s in $TOOL_SCRIPTS; do
   [[ -x "$REPO/scripts/$s" ]] || fail "scripts/$s is not executable"
   bash -n "$REPO/scripts/$s" || fail "scripts/$s does not parse"

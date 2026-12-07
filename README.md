@@ -130,9 +130,67 @@ TokyoNight Storm, deployed by symlink. The non-obvious decisions are written dow
   | `Super+Ctrl+Space` | emoji picker, types the emoji (`fz-emoji`) | `wtype`, `noto-fonts-emoji` |
   | `Caps+G` | game mode: animations, blur, shadows, dimming and gaps off; again to restore | — |
   | `Caps+P` | Proton Pass: pick a login, copy or type a field (`fz-pass`) | `proton-pass-cli` (AUR), a one-time `pass-cli login` |
+  | `Caps+Shift+/` | keybind cheat-sheet: every Hyprland bind with its description, type to search (`fz-keys`) | — |
 
   `scripts/fz-vpn` (Proton VPN menu) is installed but has no chord: its CLI cannot run while the Proton VPN app is open, so pick one first.
 - **Bluetooth labels** — Waybar shows each device's alias; rename with `bluetoothctl` → `set-alias <label>` (per machine, stored by BlueZ).
+
+### Keybindings
+
+`Caps` is Caps Lock (Hyper), `Super` is the Cmd key. `Caps+Shift+/` shows this list on screen
+(`scripts/fz-keys`): it is read from the running compositor, and the text comes from the `desc`
+of each bind in `configs/hypr/binds.lua`. ``Caps+` `` is the key left of Z on the ISO layout.
+The Mac shortcuts xremap provides inside apps (`Super+C` and so on) are not Hyprland binds and
+are not listed.
+
+<!-- keys:begin — the rows of `fz-keys --list`; tests/ux/scenarios/34-cheat-sheet.sh compares them -->
+| Chord | What it does |
+|---|---|
+| `Caps+H` | Focus left |
+| `Caps+L` | Focus right |
+| `Caps+K` | Focus up |
+| `Caps+J` | Focus down |
+| `Caps+Super+H` | Move window left |
+| `Caps+Super+L` | Move window right |
+| `Caps+Super+K` | Move window up |
+| `Caps+Super+J` | Move window down |
+| `Caps+1…9` | Workspace 1…9 |
+| `Caps+Super+1…9` | Send window to workspace 1…9 |
+| `Super+Space` | App launcher |
+| `Caps+Return` | Terminal |
+| `Super+Q` | Close window |
+| `Super+W` | Close window |
+| `Caps+/` | Split: flip direction |
+| `Caps+,` | Tabs: group / ungroup |
+| `Caps+F` | Fullscreen |
+| `Caps+Space` | Float / tile window |
+| `Caps+Alt+Space` | Float / tile whole workspace |
+| `Caps+O` | Pop-out: toggle |
+| `Caps+-` | Shrink window |
+| `Caps+=` | Grow window |
+| `Caps+[` | Tabs: previous |
+| `Caps+]` | Tabs: next |
+| `Caps+Super+,` | Tabs: move window out |
+| `Caps+.` | Tabs: lock / unlock |
+| `` Caps+` `` | Workspace to next monitor |
+| `Super+L` | Address bar (sends Ctrl+L) |
+| `Super+H` | History, Brave only (sends Ctrl+H) |
+| `Super+1…9` | Tab 1…9 (sends Ctrl+1…9) |
+| `Caps+Super+Esc` | Power menu |
+| `Super+Shift+4` | Screenshot: region |
+| `Super+Shift+3` | Screenshot: whole screen |
+| `Caps+Esc` | Lock screen |
+| `Caps+V` | Clipboard history |
+| `Caps+Shift+P` | Colour picker |
+| `Super+Shift+2` | OCR: region to clipboard |
+| `Super+Shift+5` | Screen recording: start / stop |
+| `Caps+S` | Scratchpad: show / hide |
+| `Caps+Shift+S` | Scratchpad: send window |
+| `Super+Ctrl+Space` | Emoji picker |
+| `Caps+G` | Game mode: toggle |
+| `Caps+P` | Proton Pass: pick a login |
+| `Caps+Shift+/` | Keys: this list |
+<!-- keys:end -->
 
 ### tuigreet theme (privileged)
 

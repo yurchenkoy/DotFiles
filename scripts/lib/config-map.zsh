@@ -96,6 +96,7 @@ typeset -ga DOTFILES_RECORDS=(
   "linux|link|scripts/fz-emoji|$HOME/.local/bin/fz-emoji"
   "linux|link|scripts/fz-pass|$HOME/.local/bin/fz-pass"
   "linux|link|scripts/fz-vpn|$HOME/.local/bin/fz-vpn"
+  "linux|link|scripts/fz-keys|$HOME/.local/bin/fz-keys"
 )
 
 # df_each <callback> [os]: calls `callback mode source target` for every record that

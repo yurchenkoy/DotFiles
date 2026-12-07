@@ -220,6 +220,19 @@ blur, shadows and inactive dimming, and sets gaps to 0 and the border to 1 px; t
 puts the saved values back. A config reload also restores and resets the toggle. `hyprctl keyword`
 no longer exists in 0.57, so this is a Lua function, not a script.
 
+**Keybind cheat-sheet** (`Caps+Shift+/`, `fz-keys`): a fuzzel list of every Hyprland bind, read
+from the running compositor with `hyprctl binds -j`. Type to search; Return and Esc both just
+close it.
+
+- The text of a row is the bind's own description: `hl.bind(keys, action, { desc = "…" })`
+  becomes `description` in `hyprctl binds -j`. A new bind needs a `desc`, or it is listed with
+  its dispatcher name in brackets. `--verify-config` does not check the option name: a misspelt
+  `descr` is accepted and ignored.
+- Binds that differ only in a digit key are one row (`Caps+1…9`). Rows keep the order of
+  `binds.lua`. `fz-keys --list` prints them; README's keybinding table is that output, and
+  `tests/ux/scenarios/34-cheat-sheet.sh` fails when the two differ.
+- xremap's Mac shortcuts are not Hyprland binds and are not in the list.
+
 **Proton Pass** (`Caps+P`, `fz-pass`). Wraps Proton's own command-line client, `pass-cli`.
 
 First use, once per machine:
