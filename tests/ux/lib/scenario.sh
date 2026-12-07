@@ -10,7 +10,7 @@ SCENARIO=$(basename "$FILE" .sh)
 RIG_OUT=$UX_OUT/logs/$SCENARIO
 RIG_GRIM=$(command -v grim)
 T0=$EPOCHREALTIME
-# shellcheck source=tests/ux/lib/rig.sh
+# shellcheck source-path=SCRIPTDIR source=rig.sh
 . "$UX_LIB/rig.sh"
 
 elapsed() { # seconds since $1 (an $EPOCHREALTIME value), one decimal
@@ -28,7 +28,7 @@ report() {
 		echo
 		echo "Status: $( ((FAILS == 0)) && echo pass || echo fail) ($((CHECKS - FAILS))/$CHECKS checks)  "
 		echo "Run: $(date +%Y-%m-%dT%H:%M), $(elapsed "$T0") s  "
-		echo "Config: \`${UX_CONF#"$UX_REPO"/}\` at commit $(git -C "$UX_REPO" rev-parse --short HEAD 2>/dev/null), $(Hyprland --version 2>/dev/null | head -1)  "
+		echo "Config: \`${UX_CONF#"$UX_REPO"/}\` at commit $(git -C "$UX_REPO" rev-parse --short HEAD 2>/dev/null), $(Hyprland --version 2>/dev/null | awk 'NR == 1 { print $1, $2 }')  "
 		echo "Scenario: \`tests/ux/scenarios/$SCENARIO.sh\` (run with \`tests/ux/run $SCENARIO\`)"
 		echo
 		echo "## What it covers"

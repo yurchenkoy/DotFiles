@@ -14,6 +14,7 @@ UX_POLLS=$((UX_TIMEOUT * 20))           # 50 ms steps
 UX_AE_MAX=${UX_AE_MAX:-0}               # differing pixels allowed by shot_ref
 P=ux.                                   # class prefix of the test windows
 # jq prelude: w("a") = the test window named a
+# shellcheck disable=SC2016
 JQ_DEFS='def w($n): .[] | select(.class == "ux." + $n);'
 
 FAILS=0
@@ -50,6 +51,7 @@ nrun() {
 # what it execs, so process groups do not catch the children; the marker does.
 rig_pids() {
 	local f p
+	# shellcheck disable=SC2013
 	for f in $(grep -lzx "RIG_ID=$RIG_ID" /proc/[0-9]*/environ 2>/dev/null); do
 		p=${f#/proc/}
 		p=${p%/environ}
@@ -59,7 +61,7 @@ rig_pids() {
 
 # ── start / stop ─────────────────────────────────────────────────────────────────────────────
 rig_start() {
-	local parent sig="" created=0 n=0 i launch
+	local parent sig="" created=0 n=0 i launch d
 	LIVE_XRD=/run/user/$(id -u)
 	LIVE_SIG=${HYPRLAND_INSTANCE_SIGNATURE:-none}
 	RIG_XRD=$LIVE_XRD/$RIG_ID # short on purpose: unix socket paths are limited to 108 bytes
@@ -73,6 +75,7 @@ rig_start() {
 	parent=$WAYLAND_DISPLAY
 	[[ $parent == /* ]] || parent=$LIVE_XRD/$parent
 	# LIBSEAT_BACKEND=seatd + no seatd running => the DRM backend fails fast without logind.
+	# shellcheck disable=SC2016
 	env -i RIG_ID="$RIG_ID" HOME="$UX_HOME" PATH="$RIG_PATH" LANG=C.UTF-8 \
 		XDG_RUNTIME_DIR="$RIG_XRD" WAYLAND_DISPLAY="$parent" LIBSEAT_BACKEND=seatd \
 		RIG_REAL_CONF="$UX_CONF" RIG_GEN="$UX_GEN" RIG_OUT="$RIG_OUT" RIG_ANIM="${RIG_ANIM:-0}" \
@@ -82,7 +85,10 @@ rig_start() {
 		"$UX_LIB/entry.lua" >"$RIG_OUT/hyprland.log" 2>&1 &
 	launch=$!
 	for ((i = 0; i < 200; i++)); do
-		sig=$(ls "$RIG_XRD/hypr" 2>/dev/null | head -1)
+		sig=""
+		for d in "$RIG_XRD"/hypr/*/; do
+			[[ -d $d ]] && sig=$(basename "$d") && break
+		done
 		if [[ -n $sig && $sig != "$LIVE_SIG" && -S $RIG_XRD/hypr/$sig/.socket.sock && -S $RIG_XRD/hypr/$sig/.socket2.sock ]]; then
 			if ((created == 0)); then
 				# WAYLAND-1 is disabled by the entry, so there is no output until we add one
@@ -108,11 +114,14 @@ rig_start() {
 	RIG_KB_VARIANT=$(jv 'getoption input:kb_variant' "$unset")
 	RIG_KB_OPTIONS=$(jv 'getoption input:kb_options' "$unset")
 	# event recorder
+	: >"$RIG_OUT/events.log"
 	nrun python3 "$UX_LIB/events.py" --log "$RIG_OUT/events.log" &
-	for ((i = 0; i < 60; i++)); do
-		grep -q '^# listening' "$RIG_OUT/events.log" 2>/dev/null && break
+	disown
+	for ((i = 0; i < 80; i++)); do
+		grep -q '^# listening' "$RIG_OUT/events.log" && break
 		sleep 0.05
 	done
+	((i < 80)) || { echo "rig: the event recorder did not start" >&2; return 1; }
 	EV_MARK=1
 }
 
@@ -277,8 +286,10 @@ dsp() {
 # win NAME [TITLE]: open a test window (foot) with class ux.NAME and wait until it is mapped
 win() {
 	local name=$1 title=${2:-$1}
+	# shellcheck disable=SC2016
 	nrun setsid foot -T "$title" -a "$P$name" sh -c 'printf "\n   %s\n" "$0"; exec sleep 3600' "$title" \
 		>>"$RIG_OUT/clients.log" 2>&1 &
+	disown
 	wait_j clients "any(.[]; .class == \"$P$name\")" || bad "window $name did not map"
 }
 # close_all: close every window of the nested instance (by the PIDs the nested compositor reports)
@@ -342,7 +353,10 @@ ocr() {
 # ocr_contains DESC FILE TEXT [CROP]: FUZZY presence check only; assert titles through hyprctl.
 ocr_contains() {
 	local text
-	command -v magick >/dev/null && command -v tesseract >/dev/null || { note "$1" "skipped: no magick/tesseract"; return 0; }
+	if ! command -v magick >/dev/null || ! command -v tesseract >/dev/null; then
+		note "$1" "skipped: no magick/tesseract"
+		return 0
+	fi
 	text=$(ocr "$2" "${4:-}")
 	if [[ $text == *"${3,,}"* ]]; then ok "$1" "OCR: $text"; else bad "$1" "OCR read: '$text'"; fi
 }

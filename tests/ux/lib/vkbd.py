@@ -7,7 +7,7 @@ Unlike wtype it behaves like a real keyboard:
   * it tracks an xkb state itself and sends the resulting modifier mask, which is how
     Caps Lock becomes Hyper_L -> Mod3 under `caps:hyper`.
 
-Usage (always through bin/nrun, which sets the nested XDG_RUNTIME_DIR/WAYLAND_DISPLAY):
+Usage (always through nrun from lib/rig.sh, which sets the nested XDG_RUNTIME_DIR/WAYLAND_DISPLAY):
   nrun vkbd.py [--layout L --variant V --options O] [--hold MS] CHORD [CHORD...]
   CHORD = evdev key names joined by '+', e.g.  capslock+comma   leftmeta+q   capslock+leftmeta+h
           'sleep:200' pauses.  Names are linux KEY_* without the prefix, lower-case.
@@ -22,7 +22,7 @@ def guard():
     rig = os.environ.get("RIG_ID", "")
     live = f"/run/user/{os.getuid()}"
     if not rig or not xrd.endswith("/" + rig) or os.path.realpath(xrd) == live or os.path.isabs(wl):
-        sys.exit("vkbd: REFUSING: not running inside the rig environment (use bin/nrun)")
+        sys.exit("vkbd: REFUSING: not running inside the rig environment (use nrun from lib/rig.sh)")
     return os.path.join(xrd, wl)
 
 # ---- evdev key names -----------------------------------------------------------------------

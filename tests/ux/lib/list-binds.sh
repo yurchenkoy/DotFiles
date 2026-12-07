@@ -1,5 +1,6 @@
 # shellcheck shell=bash
 # Pseudo-scenario behind `tests/ux/run --binds`: print the bind table of the config under test.
+# shellcheck disable=SC2034
 UX_NO_REPORT=1
 echo
 printf 'modmask\tkey\tsubmap\tchord\tkind\tdefined at\n'

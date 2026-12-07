@@ -53,8 +53,8 @@ hl.bind = function(keys, action, opts)
 	local c = canon(keys)
 	_G.RIG_BINDS[c] = action
 	local where = "?"
-	local ok, info = pcall(debug.getinfo, 2, "Sl")
-	if ok and info then
+	local info = debug and debug.getinfo and debug.getinfo(2, "Sl")
+	if info then
 		where = (info.short_src or "?"):match("[^/]*$") .. ":" .. tostring(info.currentline)
 	end
 	list[#list + 1] = c .. "\t" .. (type(action) == "function" and "lua-function" or "dispatcher") .. "\t" .. where

@@ -133,6 +133,7 @@ CHILD=
 marker_pids() { # PIDs carrying one of this run's rig markers
 	local id f p
 	for id in "${IDS[@]}"; do
+		# shellcheck disable=SC2013
 		for f in $(grep -lzx "RIG_ID=$id" /proc/[0-9]*/environ 2>/dev/null); do
 			p=${f#/proc/}
 			echo "${p%/environ}"
@@ -148,6 +149,7 @@ sweep() { # second lock behind the scenario's own teardown: kill by PID, remove 
 		case $LIVE_XRD/$id in /run/user/*/uxr[0-9]*) rm -rf -- "${LIVE_XRD:?}/$id" ;; esac
 	done
 }
+# shellcheck disable=SC2329
 on_signal() {
 	echo "ux: interrupted, tearing down" >&2
 	if [[ -n $CHILD ]]; then
