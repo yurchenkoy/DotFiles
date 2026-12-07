@@ -1,5 +1,16 @@
 // Custom module definitions, merged into config.jsonc via "include".
 {
+    // ── screen recording indicator (scripts/screenrec) ── begin
+    "custom/recording": {
+        "exec": "~/.config/waybar/scripts/recording.sh",
+        "return-type": "json",
+        "interval": "once",
+        "signal": 9,
+        "hide-empty-text": true,
+        "tooltip": true,
+        "on-click": "~/.local/bin/screenrec"
+    },
+    // ── screen recording indicator ── end
     "custom/gpu": {
         "exec": "~/.config/waybar/scripts/gpu-temp.sh",
         "return-type": "json",

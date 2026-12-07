@@ -9,6 +9,7 @@
     "modules-left": ["hyprland/workspaces"],
     "modules-center": ["clock"],
     "modules-right": [
+        "custom/recording",
         "tray",
         "wireplumber",
         "custom/bluetooth",

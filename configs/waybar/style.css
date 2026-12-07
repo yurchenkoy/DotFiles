@@ -58,3 +58,13 @@ window#waybar {
 #custom-notifications.none { color: @comment; }
 #custom-notifications.dnd  { color: @purple; }
 #custom-power { color: @red; padding: 0 10px; }
+
+/* ── screen recording indicator (scripts/screenrec): hidden unless recording ── */
+#custom-recording {
+    padding: 0 8px;
+    margin: 4px 2px;
+    border-radius: 6px;
+    color: @bg_dark;
+    background: @red;
+    font-weight: bold;
+}
