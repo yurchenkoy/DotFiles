@@ -8,7 +8,7 @@ and the session you are sitting in is never sent a command.
 ## Run
 
 ```sh
-tests/ux/run                    # every scenario in scenarios/, about 45 s
+tests/ux/run                    # every scenario in scenarios/, about 2 min
 tests/ux/run 04-groups 06-float-toggle
 tests/ux/run path/to/draft.sh   # any scenario file
 tests/ux/run --list

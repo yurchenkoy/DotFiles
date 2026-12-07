@@ -19,6 +19,11 @@ for k in h j k l comma 1 9; do
 	expect "Caps+Super+$k is bound" binds "any(.[]; .modmask == 96 and (.key | ascii_downcase) == \"$k\")"
 done
 
+step "the float / pop-out / group-lock chords of T-007 (D-008)"
+expect "Caps+o (pop-out) is bound" binds 'any(.[]; .modmask == 32 and (.key | ascii_downcase) == "o")'
+expect "Caps+period (group lock) is bound" binds 'any(.[]; .modmask == 32 and (.key | ascii_downcase) == "period")'
+expect "Caps+Alt+space (float all) is bound, modmask 40" binds 'any(.[]; .modmask == 40 and (.key | ascii_downcase) == "space")'
+
 step "autostart was dropped by the test entry (nothing may reach the live session)"
 check "hyprland.start handlers dropped" "yes" "$(grep -q '^on:hyprland.start' "$RIG_OUT/dropped.txt" && echo yes || echo no)"
 check "nothing was executed at start" "" "$(stub_calls | tr '\n' ';')"
