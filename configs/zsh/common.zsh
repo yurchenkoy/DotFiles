@@ -16,8 +16,8 @@ bindkey -e
 # Plugin source paths come from the OS fragment ($ZSH_PLUGIN_*): os-linux.zsh / os-macos.zsh.
 
 # --- Python related ---
-# (macOS aliased python -> python3.11; on Fedora the system `python` is 3.14, so
-# no alias is needed.)
+# (macOS aliased python -> python3.11; on Arch the system `python` is the current
+# release, so no alias is needed.)
 export PATH="$HOME/.local/bin:$PATH"
 WORK_VENVS="$HOME/Documents/PythonEnvs"
 

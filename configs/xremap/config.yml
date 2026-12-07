@@ -12,12 +12,12 @@
 #  Terminals are excluded everywhere (Ctrl+C stays SIGINT; readline owns nav).
 #  First matching entry wins, so app-specific blocks sit above the generic ones.
 #  Window classes come from `hyprctl clients` (Hyprland class).
-#  Started by hyprland.lua's autostart with --mouse (needed for the Cmd+click
+#  Started by hypr/autostart.lua with --mouse (needed for the Cmd+click
 #  entries below). Restart xremap after editing: --watch=config missed edits here.
 #
 #  NOTE: the conflicting Super keys — Super+H/L and Super+1..9 — are intentionally
 #  NOT here. They collide with Caps+Super+H/L / Caps+Super+1..9 (window mgmt), so
-#  they live in hyprland.lua via `send_shortcut`, where the compositor can tell
+#  they live in hypr/binds.lua via `send_shortcut`, where the compositor can tell
 #  Super apart from Hyper+Super. (Letters below don't collide.)
 # ════════════════════════════════════════════════════════════════════════
 
@@ -113,7 +113,7 @@ keymap:
       Super-Shift-Enter: Ctrl-Shift-Enter  # submit variant
       Super-BTN_LEFT: Ctrl-BTN_LEFT   # Cmd+click → open link in new tab
       Super-Shift-BTN_LEFT: Ctrl-Shift-BTN_LEFT
-      # (Super+H/L and Super+1..9 are in hyprland.lua — see note above)
+      # (Super+H/L and Super+1..9 are in hypr/binds.lua — see note above)
 
   # ── 2a. Ghostty splits (Mac Ghostty parity) ────────────────────────────
   #   Ghostty-only: the targets are Ghostty chords (ctrl+shift+w is rebound to

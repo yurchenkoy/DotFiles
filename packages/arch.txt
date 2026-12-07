@@ -31,7 +31,7 @@ ttf-nerd-fonts-symbols    # full-size Waybar icons; the Mono variants squish gly
 # --- desktop (Hyprland) ---
 hyprland
 hyprland-guiutils
-hyprpolkitagent           # polkit agent started from hyprland.lua
+hyprpolkitagent           # polkit agent started from hypr/autostart.lua
 hyprlock                  # lock screen: Caps+Escape, wlogout's Lock and Sleep buttons
 swaybg                    # wallpaper (scripts/wallpaper-init)
 fuzzel                    # launcher + dmenu front-end

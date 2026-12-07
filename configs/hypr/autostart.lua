@@ -2,8 +2,8 @@ local home = require("vars").home
 
 -- Autostart. xremap must be a Hyprland child to inherit the instance signature.
 hl.on("hyprland.start", function()
-	-- Resolved at runtime: Fedora installs the binary by hand to /usr/local/bin, Arch's
-	-- package puts it in /usr/bin, and Hyprland's exec PATH does not reliably cover both.
+	-- Resolved at runtime: Arch's package puts the binary in /usr/bin, a hand-installed one
+	-- is in /usr/local/bin, and Hyprland's exec PATH does not reliably cover both.
 	-- --mouse lets the config remap Cmd+click; xremap then grabs and re-emits the mouse too.
 	hl.exec_cmd(
 		"sh -c 'command -v xremap >/dev/null && X=xremap || X=/usr/local/bin/xremap; "
