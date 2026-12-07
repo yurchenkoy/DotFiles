@@ -17,9 +17,20 @@ hl.bind(hyper .. " + SUPER + k", hl.dsp.window.move({ direction = "u", group_awa
 hl.bind(hyper .. " + SUPER + j", hl.dsp.window.move({ direction = "d", group_aware = true }))
 
 -- Workspaces — Caps + 1-9; send the window there and stay here — Caps + Super + 1-9.
+local function send_to_workspace(i)
+	return function()
+		hl.dispatch(hl.dsp.window.move({ workspace = i, follow = false }))
+		-- Sending the last window out of the scratchpad would leave it open and empty.
+		local sp = hl.get_active_special_workspace()
+		if sp and #hl.get_workspace_windows(sp) == 0 then
+			hl.dispatch(hl.dsp.workspace.toggle_special((sp.name:gsub("^special:", ""))))
+		end
+	end
+end
+
 for i = 1, 9 do
 	hl.bind(hyper .. " + " .. i, hl.dsp.focus({ workspace = i }))
-	hl.bind(hyper .. " + SUPER + " .. i, hl.dsp.window.move({ workspace = i, follow = false }))
+	hl.bind(hyper .. " + SUPER + " .. i, send_to_workspace(i))
 end
 
 -- App launcher — Super+Space. Also the dmenu front-end for the fz-* wrappers.
