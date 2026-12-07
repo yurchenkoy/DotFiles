@@ -1,12 +1,15 @@
 #!/usr/bin/env zsh
-# tests/run — the deploy tests. One command; exit 0 only if every case passes.
+# tests/run — the deploy tests (tests/deploy) and the desktop-tool tests (tests/tools).
+# One command; exit 0 only if every case passes.
 #
 #   tests/run                 all cases
 #   tests/run migrate check   only cases whose name contains one of the words
 #
-# Every case runs setup.sh / dotfiles-* against a fake $HOME and a copy of the repo
+# Every deploy case runs setup.sh / dotfiles-* against a fake $HOME and a copy of the repo
 # inside a sandbox, with package managers stubbed and the network unreachable (see
-# tests/lib.zsh). The real $HOME and the real working tree are never written to.
+# tests/lib.zsh). A tool case runs one script from scripts/ with every desktop program
+# stubbed (tests/lib-tools.zsh). The real $HOME and the real working tree are never
+# written to.
 #
 # Sandbox root: $DOTFILES_TEST_SANDBOX if set (case directories are left there to look
 # at), otherwise a fresh `mktemp -d` that is deleted when everything passed.
@@ -27,7 +30,7 @@ print -r -- "sandbox: $SANDBOX"
 print ""
 
 pass=0; failed=()
-for file in "$TESTS"/deploy/*.zsh(N); do
+for file in "$TESTS"/{deploy,tools}/*.zsh(N); do
   name="${file:t:r}"
   if (( $# )); then
     hit=0; for w in "$@"; do [[ "$name" == *"$w"* ]] && hit=1; done
