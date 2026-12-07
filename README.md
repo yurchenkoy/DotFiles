@@ -210,7 +210,8 @@ copy of the repo, with `pacman`, `paru`, `sudo` and `brew` replaced by stubs and
 `tests/tools` runs the desktop-tool scripts with every desktop program stubbed (fuzzel, the
 clipboard, notifications, the recorder, the Proton CLIs with fake data), and checks among other
 things that `fz-pass` leaves a secret nowhere but the clipboard, and that Sleep never suspends an
-unlocked session. Neither touches the real home, clipboard or screen. macOS paths are covered through `DOTFILES_OS=macos`. Set
+unlocked session. Neither touches the real home, clipboard or screen. macOS paths are covered
+through `DOTFILES_OS=macos`. Set
 `DOTFILES_TEST_SANDBOX=<dir>` to keep the sandboxes for inspection (default: a temp dir, removed
 on success). Needs zsh, git, bash and jq; shellcheck and Hyprland are used when present.
 

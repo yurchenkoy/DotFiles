@@ -9,5 +9,6 @@ grim) # the screenshot binds read the file back (wl-copy < "$f"): leave one behi
 	for last in "$@"; do :; done
 	[ -n "${last:-}" ] && [ "${last#-}" = "$last" ] && : >"$last" ;;
 slurp) echo "10,10 100x100" ;;
+pidof) exit 1 ;; # "not running", so `pidof x || x` goes on to start x
 esac
 exit 0
