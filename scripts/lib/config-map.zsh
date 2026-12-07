@@ -87,6 +87,15 @@ typeset -ga DOTFILES_RECORDS=(
   "linux|link|scripts/fz-wifi|$HOME/.local/bin/fz-wifi"
   "linux|link|scripts/fz-bluetooth|$HOME/.local/bin/fz-bluetooth"
   "linux|link|scripts/fz-audio|$HOME/.local/bin/fz-audio"
+  # desktop tools: Hyprland binds, wlogout and waybar call these by ~/.local/bin path.
+  # fz-emoji reads scripts/emoji.txt through its own real path, so that file needs no link.
+  "linux|link|scripts/lock-suspend|$HOME/.local/bin/lock-suspend"
+  "linux|link|scripts/clip-menu|$HOME/.local/bin/clip-menu"
+  "linux|link|scripts/ocr-region|$HOME/.local/bin/ocr-region"
+  "linux|link|scripts/screenrec|$HOME/.local/bin/screenrec"
+  "linux|link|scripts/fz-emoji|$HOME/.local/bin/fz-emoji"
+  "linux|link|scripts/fz-pass|$HOME/.local/bin/fz-pass"
+  "linux|link|scripts/fz-vpn|$HOME/.local/bin/fz-vpn"
 )
 
 # df_each <callback> [os]: calls `callback mode source target` for every record that

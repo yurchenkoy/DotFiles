@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# screenrec — toggle a recording of the focused monitor. Bound to Super+Shift+5.
+#   first press   "Recording starts" notification, 1.3 s later the recorder runs
+#   second press  stops; "Recording saved" names the file
+# Saves ~/Videos/Recordings/<timestamp>.mp4 (H.264, 60 fps, no audio).
+#
+# The start notification is gone before the first frame, so it is not in the video;
+# while recording, the waybar custom/recording pill is the indicator (signal 9).
+# Recorder: gpu-screen-recorder, which captures and encodes on the GPU (wf-recorder has
+# no GPU path on Nvidia). Its helper gsr-kms-server carries the cap_sys_admin file
+# capability, set by the Arch package: that is how it may read the screen.
+#
+# State lives in $XDG_RUNTIME_DIR/screenrec/:
+#   lock  flock'ed by the recording instance (and the recorder) for as long as it runs,
+#         so "is a recording running" cannot go stale: a crash releases it
+#   pid   the process to SIGINT to stop: this script during the pre-roll, then the recorder
+set -euo pipefail
+
+APP=screenrec
+WAYBAR_SIGNAL=9 # custom/recording in configs/waybar/modules-custom.jsonc
+PREROLL=1.3     # seconds; the start notification lasts 1 s
+STATE=${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR is not set}/screenrec
+
+die() { notify-send -a "$APP" -u critical "Screen recording" "$1"; exit 1; }
+refresh_bar() { pkill -RTMIN+"$WAYBAR_SIGNAL" -x waybar 2>/dev/null || true; }
+
+mkdir -p "$STATE"
+exec 9>>"$STATE/lock"
+if ! flock -n 9; then
+  # Someone holds the lock: a recording, or its pre-roll. Stop it; the instance that
+  # started it reports the result.
+  pid=''
+  for _ in {1..20}; do
+    read -r pid 2>/dev/null <"$STATE/pid" && [[ $pid =~ ^[0-9]+$ ]] && break
+    pid=''
+    sleep 0.05
+  done
+  if [[ -z $pid ]] || ! kill -INT "$pid" 2>/dev/null; then
+    die "A recording seems to be running but could not be stopped."
+  fi
+  exit 0
+fi
+
+# The lock is ours, so nothing is recording: a pid file found now is left over from a crash.
+rm -f "$STATE/pid"
+
+for dep in gpu-screen-recorder hyprctl jq; do
+  command -v "$dep" >/dev/null || die "Missing dependency: $dep is not installed"
+done
+monitor=$(hyprctl -j monitors | jq -r 'first(.[] | select(.focused)) | .name') || monitor=''
+[[ -n $monitor ]] || die "Could not find the focused monitor."
+
+dir="$HOME/Videos/Recordings"
+mkdir -p "$dir"
+file="$dir/$(date +%Y-%m-%d_%H-%M-%S).mp4"
+
+cleanup() { rm -f "$STATE/pid"; refresh_bar; }
+trap cleanup EXIT
+cancelled=0
+trap 'cancelled=1' INT TERM
+printf '%s\n' "$$" >"$STATE/pid"
+refresh_bar
+
+notify-send -a "$APP" -t 1000 "Recording starts" "Super+Shift+5 stops and saves" || true
+sleep "$PREROLL" &
+preroll=$!
+wait "$preroll" || true # a second press during the pre-roll interrupts the wait
+if ((cancelled)); then
+  kill "$preroll" 2>/dev/null || true # it holds the lock too
+  notify-send -a "$APP" -u low "Screen recording" "Cancelled" || true
+  exit 0
+fi
+
+# In a foreground subshell, so SIGINT keeps its default action (bash makes background
+# jobs ignore it); `exec` gives the recorder the pid written just before.
+# 60 fps cap on a 120 Hz monitor; h264 for players and browsers without HEVC/AV1.
+# No audio (as on macOS). Desktop audio would be: -a default_output
+rc=0
+(
+  printf '%s\n' "$BASHPID" >"$STATE/pid"
+  exec gpu-screen-recorder -w "$monitor" -f 60 -k h264 -o "$file" >/dev/null 2>&1
+) || rc=$?
+
+if [[ -s $file ]]; then
+  notify-send -a "$APP" "Recording saved" "~${file#"$HOME"}"
+else
+  rm -f "$file"
+  die "The recorder exited with status $rc and wrote nothing."
+fi

@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# ocr-region — drag a rectangle, get the text in it on the clipboard. Bound to
+# Super+Shift+2, next to the screenshot binds.
+# grim upscales 2x itself (-s 2, bilinear): small UI and terminal text is below what
+# tesseract's models were trained on, and 2x was measured to be the whole gain
+# (grayscale, negate for dark themes, thresholding and 3-4x added nothing). So there
+# is no ImageMagick in the pipeline.
+set -euo pipefail
+
+APP=ocr
+LANGS=eng # e.g. eng+nor+rus once tesseract-data-nor / -rus are installed
+die() { notify-send -a "$APP" -u critical "OCR" "$1"; exit 1; }
+for dep in grim slurp tesseract wl-copy; do
+  command -v "$dep" >/dev/null || die "Missing dependency: $dep is not installed"
+done
+
+geo=$(slurp) || exit 0 # Escape: nothing selected, nothing to report
+
+# --psm 6: treat the region as one uniform block of text, which is what a hand-drawn
+# rectangle is. Output ends in a form feed and may carry a blank line between every
+# line (monospace text reads as one paragraph per line): drop both.
+text=$(grim -s 2 -g "$geo" - |
+  tesseract stdin stdout -l "$LANGS" --psm 6 2>/dev/null |
+  sed -e 's/\f//g' -e 's/[[:space:]]*$//' -e '/^$/d') ||
+  die "Capture or recognition failed"
+
+if [[ -z $text ]]; then
+  notify-send -a "$APP" -u low "OCR" "No text found"
+  exit 0
+fi
+
+printf '%s' "$text" | wl-copy
+
+# mako renders Pango markup in the body, so recognised "<" and "&" must be escaped.
+lines=$(printf '%s\n' "$text" | wc -l)
+preview=$(printf '%s\n' "$text" | head -n 1 | cut -c 1-60 |
+  sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g')
+((lines > 1)) && preview+=" … (+$((lines - 1)) more lines)"
+notify-send -a "$APP" "Text copied" "$preview"

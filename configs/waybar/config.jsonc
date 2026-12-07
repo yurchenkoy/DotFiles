@@ -9,6 +9,7 @@
     "modules-left": ["hyprland/workspaces", "mpris"],
     "modules-center": ["clock", "custom/weather"],
     "modules-right": [
+        "custom/recording",
         "tray",
         "custom/updates",
         "wireplumber",

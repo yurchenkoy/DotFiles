@@ -75,3 +75,13 @@ window#waybar {
 /* group/hardware drawer: the group is only a container; cpu, memory and gpu keep
    their own pills. */
 #hardware { margin: 0; padding: 0; background: transparent; }
+
+/* ── screen recording indicator (scripts/screenrec): hidden unless recording ── */
+#custom-recording {
+    padding: 0 8px;
+    margin: 4px 2px;
+    border-radius: 6px;
+    color: @bg_dark;
+    background: @red;
+    font-weight: bold;
+}
