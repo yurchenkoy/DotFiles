@@ -83,3 +83,124 @@ Arch, with a hand-placed `/usr/local/bin/xremap` as the fallback `autostart.lua`
 - No notification-centre UI. `makoctl history`/`restore` is a buffer that only drains one at a
   time, so the waybar badge counts `makoctl list` instead.
 - `makoctl list`/`history` need `-j` for JSON, and return a plain array.
+
+## Desktop tools
+
+Scripts in `scripts/`, linked into `~/.local/bin` by the manifest; binds are the "Desktop tools"
+block at the end of `configs/hypr/binds.lua`. Each script says what is missing in a notification
+when a program it needs is not installed. `tests/run tools` exercises them with stubs.
+
+**Lock is manual only.** `Caps+Esc`, wlogout's Lock, and wlogout's Sleep. No hypridle, no timers.
+
+- `configs/hypr/hyprlock.conf` takes its colours from the generated `hyprlock-colors.conf`
+  (`source =`). If that file is missing, hyprlock reports a config error and does not lock: run
+  `theme-apply`.
+- Arch's PAM locks the account for 10 minutes after 3 wrong passwords (`pam_faillock`). The lock
+  screen shows the active keyboard layout for that reason, and an empty Enter does not count.
+- `lock-suspend` (the Sleep button) starts hyprlock, polls `hyprctl locked` for up to 5 s, and
+  suspends only after it reads `true`. If the lock never comes up it does **not** suspend and
+  leaves a critical notification. A bare `systemctl suspend` in a terminal still sleeps without
+  locking; covering every route would need hypridle (with no timeout listeners), which is not
+  installed by decision.
+- If the lock screen comes up black or slow on Nvidia, set `general { screencopy_mode = 1 }` in
+  `hyprlock.conf`, or delete the `path = screenshot` line for a plain background.
+- The `idle_inhibit = "fullscreen"` rule in `rules.lua` does nothing without an idle daemon. It
+  is there so that adding one later does not blank a fullscreen video.
+
+**Clipboard history** (`Caps+V`, `clip-menu`). Two `wl-paste --watch cliphist store` watchers
+start with the session (`autostart.lua`).
+
+- The database lives in RAM: `env.lua` points `CLIPHIST_DB_PATH` at the runtime directory, which
+  is emptied at logout, and caps it at 100 entries. History does not survive a reboot; remove that
+  one line to keep it on disk in `~/.cache/cliphist/db` (in clear text, on an unencrypted disk).
+- Selecting an entry copies it; paste it yourself. `Shift+Delete` removes the highlighted entry,
+  `Ctrl+Shift+Delete` clears everything after a No/Yes question.
+- Password managers: a copy that carries the `x-kde-passwordManagerHint` type is never stored
+  (wl-paste flags it, cliphist skips it). `fz-pass` sets it. Whether the Proton Pass app and
+  browser extension set it is unknown: copy a password there, then run
+  `wl-paste --list-types | grep -x x-kde-passwordManagerHint`. No output means that password is
+  in the history (in RAM) until removed.
+
+**Colour picker** (`Caps+Shift+P`): `hyprpicker -a -n -l`, lowercase hex to the clipboard.
+
+**OCR** (`Super+Shift+2`, `ocr-region`): drag a rectangle, the text lands on the clipboard.
+English only; for more, install `tesseract-data-nor` / `-rus` and set `LANGS=eng+nor+rus` in the
+script. Expect to proof-read hashes and identifiers (`0`/`O`, `1`/`l`).
+
+**Screen recording** (`Super+Shift+5`, `screenrec`): the focused monitor, H.264, 60 fps, no audio,
+into `~/Videos/Recordings/`.
+
+- First press shows "Recording starts" for a second, then the recorder runs (the notification is
+  gone before the first frame). A second press stops and reports the file; a second press during
+  that first second cancels. While recording, the bar shows a red `REC` pill; clicking it stops.
+- `gpu-screen-recorder`, not `wf-recorder`: wf-recorder has no GPU capture path on Nvidia. Its
+  helper `gsr-kms-server` is allowed to read the screen without a prompt (a file capability the
+  Arch package sets at install).
+- State is `$XDG_RUNTIME_DIR/screenrec/` (a lock held while recording, and the pid to signal).
+
+**Scratchpad** (`Caps+S` show/hide, `Caps+Shift+S` send the focused window): Hyprland's native
+special workspace `special:scratch`, no pyprland. A window leaves it through the usual
+`Caps+Super+1..9`. It is a workspace, so windows tile in it; switching workspace hides it.
+
+**Emoji** (`Super+Ctrl+Space`, `fz-emoji`): the list is `scripts/emoji.txt` (Unicode 18.0, no
+skin-tone variants; its header has the regeneration command). The emoji is typed into the focused
+window with `wtype`, so the clipboard is untouched. Without `noto-fonts-emoji` the glyphs are boxes.
+
+**Game mode** (`Caps+G`, `gamemode.lua`): saves the current values, then turns off animations,
+blur, shadows and inactive dimming, and sets gaps to 0 and the border to 1 px; the second press
+puts the saved values back. A config reload also restores and resets the toggle. `hyprctl keyword`
+no longer exists in 0.57, so this is a Lua function, not a script.
+
+**Proton Pass** (`Caps+P`, `fz-pass`). Wraps Proton's own command-line client, `pass-cli`.
+
+First use, once per machine:
+
+1. Install it: it is in `packages/aur.txt` as `proton-pass-cli`. Do not install the AUR package
+   that is literally named `pass-cli`; that is a different, unrelated program.
+2. In a terminal run `pass-cli login`. It prints a web address; open it in a browser and sign in
+   there (password, 2FA). The terminal then says it is logged in. This is a separate login from
+   the Proton Pass app: the app being signed in does not sign the CLI in.
+3. Check with `pass-cli vault list`: it should print your vaults.
+4. CLI access needs a paid Pass plan; on a plan without it the login fails with "CLI access is
+   not included in your current plan".
+
+Then `Caps+P` lists the login items of all vaults (title · vault):
+
+| Key | Action |
+|---|---|
+| `Return` | copy the password |
+| `Alt+1` | copy the username (the e-mail if there is no username) |
+| `Alt+2` | copy the current 2FA (TOTP) code |
+| `Alt+3` | type the password into the focused window |
+
+- A copied password or code is flagged so clipboard history skips it, and is cleared from the
+  clipboard after 45 s unless something else was copied meanwhile.
+- **After every reboot you must run `pass-cli login` again.** The CLI keeps its key in the
+  kernel's memory, which a reboot empties (it also expires after 3 days without use). `fz-pass`
+  then shows "not logged in" with that command. Proton offers a setting that stores the key in the
+  desktop keyring instead (`PROTON_PASS_LINUX_KEYRING=dbus`); it is not set here, because a
+  mismatch between the shell and Hyprland environments makes the CLI wipe its session.
+- Nothing is cached, not even titles: every opening asks Proton's servers, so the list takes as
+  long as `pass-cli item list` does.
+- Passwords exist only in the script's memory and in pipes: never in a file, a command line, a
+  log or a notification. The menu uses its own layer name (`fuzzel-pass`) with a rule in
+  `layers.lua` that hides it from screen sharing, recordings and screenshots.
+
+**Proton VPN** (`fz-vpn`, no chord). A menu over Proton's `protonvpn` command: connect to the
+fastest server or to a country, disconnect, with the current status shown on top.
+
+- It is not bound because **the CLI refuses to run while the Proton VPN app is open** (the tray
+  icon counts). Choose one: the app, or the CLI with this menu. To use the menu: quit the app from
+  its tray icon and stop it from autostarting, uncomment `proton-vpn-cli` in `packages/arch.txt`
+  (or `sudo pacman -S proton-vpn-cli`), run `protonvpn signin <your Proton username>` in a
+  terminal (it asks for the password there; add `--totp` if you use an authenticator code), then
+  run `fz-vpn`. To put it on a key, add one line to the Desktop tools block in `binds.lua`;
+  `Caps+Shift+V` is free.
+- What "connected" means: your traffic goes through an encrypted tunnel to a Proton server, and
+  websites see that server's address instead of yours. It shows up as a normal NetworkManager
+  connection (`nmcli connection show --active`).
+- Leave the kill switch off until a plain connect and disconnect have worked once. A kill switch
+  blocks all traffic when the VPN drops unexpectedly; after a crash it can stay in place, and then
+  Wi-Fi looks connected but nothing loads. To clear it: `protonvpn connect` then
+  `protonvpn disconnect`; failing that, `nmcli connection show` and
+  `nmcli connection delete <name>` for each name starting with `pvpn-`; or reboot.

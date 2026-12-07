@@ -111,11 +111,26 @@ TokyoNight Storm, deployed by symlink. The non-obvious decisions are written dow
 - **Theme generator** — `configs/theme/tokyonight.conf` is the master palette; `scripts/theme-apply` templates each app's color fragment (Hyprland `colors.lua`, Waybar `colors.css`, hyprlock `hyprlock-colors.conf`, fuzzel `colors.ini`, mako `colors`). Edit one hex, re-run `theme-apply`.
 - **Waybar** — mac-menu-bar layout: workspaces + window title, centered clock w/ scrollable calendar, and right-side modules (volume, multi-device Bluetooth w/ battery, network, GPU temp, RAM, language switcher, notification bell, power). Icons need **Symbols Nerd Font** (the Mono variants squish glyphs); it is in `packages/arch.txt`.
 - **Wallpaper** — `swaybg`, started by `scripts/wallpaper-init`, which falls back to a solid palette colour when the slot is empty. The image is **not** tracked — back up `~/Pictures/Wallpapers/` yourself.
-- **Power** — `wlogout` (Lock/Sleep/Reboot/Shutdown), bound to the Waybar power button and `Caps+Super+Esc`. Locking is manual — no idle daemon, and `hyprlock` runs unthemed until its config is rebuilt.
+- **Power and lock** — `wlogout` (Lock/Sleep/Reboot/Shutdown), bound to the Waybar power button and `Caps+Super+Esc`. `Caps+Esc` locks at once (`hyprlock`, themed from the palette through `configs/hypr/hyprlock.conf`). Sleep runs `scripts/lock-suspend`: it locks first and suspends only once the session reports locked. Locking is manual by decision: no idle daemon, no timers.
 - **Notifications** — `mako`, with per-source styling matched on app name (`notify-send -a <name>`). Right-click the Waybar bell for do-not-disturb, middle-click to clear.
 - **Keyboard** — `xremap` gives Mac keybindings in GUI apps and terminals; details in `docs/desktop-notes.md` → xremap.
 - **Launcher** — `fuzzel` (`Super+Space`), also the dmenu front-end for `fz-*` wrapper scripts. Validate edits with `fuzzel --dmenu </dev/null` (look for an `err:` line; the exit code is always 1). xremap can't match a layer-shell surface and keeps applying the previous window's rules, so the launcher's own `[key-bindings]` cover each rewritten form.
 - **Screenshots** — `grim`/`slurp`/`swappy` (`Super+Shift+4` region, `Super+Shift+3` full → `~/Pictures/Screenshots` + clipboard).
+- **Desktop tools** — small scripts in `scripts/`, linked into `~/.local/bin`, each on one chord. What each needs, its limits and the first-login steps for Proton Pass are in `docs/desktop-notes.md` → Desktop tools.
+
+  | Chord | What it does | Needs |
+  |---|---|---|
+  | `Caps+Esc` | lock the screen | `hyprlock` |
+  | `Caps+V` | clipboard history: Return copies the entry, `Shift+Del` removes it, `Ctrl+Shift+Del` clears all (`clip-menu`) | `cliphist` |
+  | `Caps+Shift+P` | colour picker: click a pixel, hex goes to the clipboard | `hyprpicker` |
+  | `Super+Shift+2` | text in a region → clipboard, OCR (`ocr-region`) | `tesseract`, `tesseract-data-eng` |
+  | `Super+Shift+5` | start / stop recording the focused monitor → `~/Videos/Recordings` (`screenrec`) | `gpu-screen-recorder` |
+  | `Caps+S` / `Caps+Shift+S` | scratchpad: show or hide it / send the focused window into it | — |
+  | `Super+Ctrl+Space` | emoji picker, types the emoji (`fz-emoji`) | `wtype`, `noto-fonts-emoji` |
+  | `Caps+G` | game mode: animations, blur, shadows, dimming and gaps off; again to restore | — |
+  | `Caps+P` | Proton Pass: pick a login, copy or type a field (`fz-pass`) | `proton-pass-cli` (AUR), a one-time `pass-cli login` |
+
+  `scripts/fz-vpn` (Proton VPN menu) is installed but has no chord: its CLI cannot run while the Proton VPN app is open, so pick one first.
 - **Bluetooth labels** — Waybar shows each device's alias; rename with `bluetoothctl` → `set-alias <label>` (per machine, stored by BlueZ).
 
 ### tuigreet theme (privileged)
@@ -189,11 +204,14 @@ A new package goes into `packages/arch.txt`, `packages/aur.txt` or `packages/Bre
 tests/run                  # every case; exit 0 only if all pass
 tests/run migrate check    # only the cases whose name contains one of the words
 ```
-The tests run `setup.sh` and the `dotfiles-*` scripts against fake `$HOME` directories and a copy
-of the repo, with `pacman`, `paru`, `sudo` and `brew` replaced by stubs and no network. They never
-touch the real home. macOS paths are covered through `DOTFILES_OS=macos`. Set
+`tests/deploy` runs `setup.sh` and the `dotfiles-*` scripts against fake `$HOME` directories and a
+copy of the repo, with `pacman`, `paru`, `sudo` and `brew` replaced by stubs and no network.
+`tests/tools` runs the desktop-tool scripts with every desktop program stubbed (fuzzel, the
+clipboard, notifications, the recorder, the Proton CLIs with fake data), and checks among other
+things that `fz-pass` leaves a secret nowhere but the clipboard, and that Sleep never suspends an
+unlocked session. Neither touches the real home, clipboard or screen. macOS paths are covered through `DOTFILES_OS=macos`. Set
 `DOTFILES_TEST_SANDBOX=<dir>` to keep the sandboxes for inspection (default: a temp dir, removed
-on success). Needs zsh and git.
+on success). Needs zsh, git, bash and jq; shellcheck and Hyprland are used when present.
 
 ## Refreshing the Brewfile (macOS)
 `dotfiles-collect` does it, or by hand: `brew bundle dump --force --file=packages/Brewfile`
