@@ -13,10 +13,12 @@ configs/<tool>/          one folder per tool, both OSes together
   ghostty/               config (shared, entry) · config-linux · config-macos
   hypr/ waybar/ nvim/ …  the rest: one folder, one or more files
 packages/                arch.txt · aur.txt · Brewfile · zsh-plugins.txt (pinned commits)
-scripts/                 dotfiles-distribute · dotfiles-collect · theme-apply · wallpaper-init
+scripts/                 dotfiles-distribute · dotfiles-collect · theme-apply · wallpaper-init,
+                         and the desktop tools (fz-* menus, clip-menu, screenrec, …)
 scripts/lib/config-map.zsh   the manifest: what gets deployed where
 setup.sh                 the entry point
-tests/                   deploy tests (fake $HOME)
+tests/                   tests/run: deploy and script tests (fake $HOME, stubs)
+tests/ux/                tests/ux/run: the Hyprland config in a nested compositor
 docs/desktop-notes.md    why the Linux desktop is configured the way it is
 ```
 
@@ -37,6 +39,7 @@ right one.
 | xremap / hypr / waybar / mako / fuzzel / wlogout / theme | Linux | `~/.config/...` (desktop, see below) |
 | `dotfiles-distribute`, `dotfiles-collect`, `deploy-datahub` | both | `~/.local/bin/` |
 | `theme-apply`, `wallpaper-init` | Linux | `~/.local/bin/` |
+| `fz-audio`, `fz-bluetooth`, `fz-wifi`, `fz-emoji`, `fz-keys`, `fz-pass`, `fz-vpn`, `clip-menu`, `ocr-region`, `screenrec`, `lock-suspend` | Linux | `~/.local/bin/` |
 
 Every live path is a symlink into this repo, except records marked `copy` in the manifest
 (Alfred). The full list is `DOTFILES_RECORDS` in `scripts/lib/config-map.zsh`: that file is the
@@ -259,19 +262,35 @@ Renaming or removing a config is the same edit in reverse; the next run removes 
 A new package goes into `packages/arch.txt`, `packages/aur.txt` or `packages/Brewfile`.
 
 ## Tests
+Two suites. Neither touches the real home, clipboard, network or the desktop you are sitting at.
+
 ```
-tests/run                  # every case; exit 0 only if all pass
+tests/run                  # deploy + script tests, a few seconds, runs anywhere
 tests/run migrate check    # only the cases whose name contains one of the words
+tests/ux/run               # the Hyprland config in a nested compositor, about 3 min
+tests/ux/run 04-groups     # only these scenarios; --list names them, --binds prints the bind table
 ```
-`tests/deploy` runs `setup.sh` and the `dotfiles-*` scripts against fake `$HOME` directories and a
-copy of the repo, with `pacman`, `paru`, `sudo` and `brew` replaced by stubs and no network.
-`tests/tools` runs the desktop-tool scripts with every desktop program stubbed (fuzzel, the
-clipboard, notifications, the recorder, the Proton CLIs with fake data), and checks among other
-things that `fz-pass` leaves a secret nowhere but the clipboard, and that Sleep never suspends an
-unlocked session. Neither touches the real home, clipboard or screen. macOS paths are covered
-through `DOTFILES_OS=macos`. Set
-`DOTFILES_TEST_SANDBOX=<dir>` to keep the sandboxes for inspection (default: a temp dir, removed
-on success). Needs zsh, git, bash and jq; shellcheck and Hyprland are used when present.
+
+**`tests/run`** needs no desktop. `tests/deploy` runs `setup.sh` and the `dotfiles-*` scripts
+against fake `$HOME` directories and a copy of the repo, with `pacman`, `paru`, `sudo` and `brew`
+replaced by stubs and no network. `tests/tools` runs the desktop-tool scripts with every desktop
+program stubbed (fuzzel, the clipboard, notifications, the recorder, the Proton CLIs with fake
+data), and checks among other things that `fz-pass` leaves a secret nowhere but the clipboard, and
+that Sleep never suspends an unlocked session. `tests/waybar` does the same for the bar's click
+menus and module scripts (nmcli, bluetoothctl, wpctl, curl and the rest are stubs). macOS paths are
+covered through `DOTFILES_OS=macos`. Set `DOTFILES_TEST_SANDBOX=<dir>` to keep the sandboxes for
+inspection (default: a temp dir, removed on success). Needs zsh, git, bash and jq; shellcheck and
+Hyprland are used when present.
+
+**`tests/ux/run`** needs a running Hyprland session: start it from a terminal inside one. Over SSH,
+on a TTY or in CI there is no Wayland display, and it exits 77 ("skipped"). Each scenario starts its
+own window-less nested Hyprland with the repo's `hyprland.lua`, a sandbox `$HOME` and stubbed
+programs, presses the config's key chords on a virtual keyboard with the real keymap, and asserts on
+what the compositor reports (focus, tiles, floats, tabs, the bind table, the menus). The session it
+is started from is only used as a GPU handle and is never sent a command; a leak check at the end
+confirms nothing was left behind. Extra packages it needs: `foot`, `grim`, `jq`, `python`;
+`imagemagick` and `tesseract` are optional. Details, the safety model and how to write a scenario:
+[`tests/ux/README.md`](tests/ux/README.md).
 
 ## Refreshing the Brewfile (macOS)
 `dotfiles-collect` does it, or by hand: `brew bundle dump --force --file=packages/Brewfile`

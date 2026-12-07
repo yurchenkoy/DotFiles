@@ -37,8 +37,10 @@ Non-obvious things that cost time to work out. Each one is a decision you can ac
     tag; a tag set by the *dispatcher* does. Hence the late-title PiP handler sets `+pip` itself.
   - The groupbar's "active" colours mean "the tab with keyboard focus". A group you are not in
     shows every tab as inactive; no option marks its current tab.
-- `hyprctl binds -j` reports every Lua bind as `dispatcher="__lua"` with an opaque id, so bind
-  *actions* cannot be diffed textually. Trigger fields (modmask/key/flags) still can.
+- `hyprctl binds -j` reports a Lua bind's action as `dispatcher="HL.Dispatcher(<name>)"` (or
+  `"function: 0x…"` for a Lua function, a different address on every start) with an opaque `arg`
+  id, so bind *actions* cannot be diffed textually. Trigger fields (modmask/key/flags) and the
+  `description` still can.
 
 **Waybar is `waybar-git` (AUR), not `extra/waybar`.** Waybar 0.15.0 sent the legacy dispatch
 string for workspace click and scroll, which Hyprland's Lua config manager rejects; the fix landed
@@ -208,7 +210,7 @@ into `~/Videos/Recordings/`.
 
 **Scratchpad** (`Caps+S` show/hide, `Caps+Shift+S` send the focused window): Hyprland's native
 special workspace `special:scratch`, no pyprland. A window leaves it through the usual
-`Caps+Super+1..9`. It is a workspace, so windows tile in it; it stays on top when you switch workspace, until
+`Caps+Super+1…9`. It is a workspace, so windows tile in it; it stays on top when you switch workspace, until
 `Caps+S` hides it.
 
 **Emoji** (`Super+Ctrl+Space`, `fz-emoji`): the list is `scripts/emoji.txt` (Unicode 18.0, no
