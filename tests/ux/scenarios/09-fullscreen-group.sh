@@ -1,5 +1,7 @@
 # shellcheck shell=bash
-#: Kind: documents (research Q7 rows 8, 10 and 11: fullscreen and groups).
+#: Kind: asserts (research Q7 rows 8 to 11: fullscreen and groups). A fullscreen tab stays
+#: fullscreen through Caps+[ / ], through Caps+h/l (tabs first, then the other windows) and when
+#: a new window joins the group.
 
 win x
 win a
@@ -39,15 +41,33 @@ expect_win "Q7#10: and no longer fullscreen" x '.fullscreen == 0'
 key capslock+comma
 expect_win "x is a plain window again" x '(.grouped | length) == 0'
 
-step "open a window while a fullscreen tab has focus (Q7#11 claims it joins and takes over the fullscreen)"
+step "Caps+h/l on a fullscreen tab: walk the tabs fullscreen, then leave the group, still fullscreen"
 dsp 'hl.dsp.focus({ window = "class:ux.a" })'
 key capslock+f
+expect_win "a (first tab) is fullscreen" a '.fullscreen == 2'
+key capslock+l
+expect_active b "Caps+l: next tab"
+expect_win "b is fullscreen" b '.fullscreen == 2 and .size == [1280, 720]'
+key capslock+l
+expect_active x "Caps+l on the last tab: on to the next window of the workspace"
+expect_win "x is fullscreen" x '.fullscreen == 2 and .size == [1280, 720]'
+expect_win "the group is back in its tile underneath" a ".at == [${G%%,*}, $(cut -d, -f2 <<<"${G% *}")]"
+key capslock+h
+expect_active b "Caps+h: back into the group, on the tab that was current"
+expect_win "b is fullscreen" b '.fullscreen == 2'
+key capslock+h
+expect_active a
 expect_win "a is fullscreen" a '.fullscreen == 2'
+
+step "open a window while a fullscreen tab has focus: it joins the group and takes over the fullscreen"
 note "before" "x=$(geom x)  group tile was $G"
 win n
 expect_active n
 note "n: grouped / fullscreen / floating" "$(wj n '"\(.grouped | length) / \(.fullscreen) / \(.floating)"')"
-expect_win "Q7#11 (first half): the new window joined the group" n '(.grouped | length) == 3'
-expect "Q7#11 (second half) REFUTED: fullscreen is dropped instead of taken over" clients 'all(.[]; .fullscreen == 0)'
-note "after" "x=$(geom x)  group=$(geom n)"
-shot 03-new-window-dropped-fullscreen
+expect_win "Q7#11: the new window joined the group" n '(.grouped | length) == 3'
+expect_win "Q7#11: and is fullscreen (before T-007 fullscreen was dropped)" n '.fullscreen == 2 and .size == [1280, 720]'
+expect "exactly one window is fullscreen" clients '[.[] | select(.fullscreen != 0)] | length == 1'
+shot 03-new-window-takes-fullscreen
+key capslock+f
+expect "no window is fullscreen" clients 'all(.[]; .fullscreen == 0)'
+note "after" "$(layout)  tabs: $(tabs a)"

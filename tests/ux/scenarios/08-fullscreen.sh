@@ -1,14 +1,15 @@
 # shellcheck shell=bash
-#: Kind: asserts the toggle; documents focus keys while fullscreen. The config sets
-#: `binds.movefocus_cycles_fullscreen = true` with the comment "focus-cycling keeps working
-#: while fullscreen". Observed: Caps+h/l does move focus to another window, but the fullscreen
-#: state is dropped, so it is not an accordion (one window at a time, full size).
+#: Kind: asserts. Fullscreen as an accordion: Caps+F makes the focused window fullscreen, and
+#: Caps+h/l then flip through the windows of the workspace, each one fullscreen in turn
+#: (binds.movefocus_cycles_fullscreen + misc.on_focus_under_fullscreen = take over).
+#: Before T-007 the first Caps+h/l dropped fullscreen. Also: a window opened while another is
+#: fullscreen takes the fullscreen over.
 
 win a
 win b
 win c
 expect_active c
-T_C=$(geom c)
+G_A=$(geom a) G_B=$(geom b) G_C=$(geom c)
 
 step "Caps+F: c goes fullscreen"
 events_mark
@@ -18,29 +19,55 @@ expect_win "c covers the whole output" c '.at == [0, 0] and .size == [1280, 720]
 expect_event "fullscreen event" '^fullscreen>>1$'
 shot 01-c-fullscreen
 
-step "Caps+h while fullscreen (documents what movefocus_cycles_fullscreen does today)"
+step "Caps+h while fullscreen: the previous window, fullscreen"
 key capslock+h
-A1=$(active)
-note "focus after Caps+h" "$A1  (fullscreen: a=$(wj a .fullscreen) b=$(wj b .fullscreen) c=$(wj c .fullscreen))"
-check "focus moved off c" yes "$([[ $A1 != c ]] && echo yes || echo no)"
-expect "observed: fullscreen is DROPPED, not carried to the newly focused window" clients 'all(.[]; .fullscreen == 0)'
-check "c is back in its tile" "$T_C" "$(geom c)"
+expect_active b
+expect_win "b is fullscreen and covers the output" b '.fullscreen == 2 and .size == [1280, 720]'
+expect "exactly one window is fullscreen" clients '[.[] | select(.fullscreen != 0)] | length == 1'
 shot 02-after-caps-h
-
-step "the same with Caps+l, starting from fullscreen c again"
-dsp 'hl.dsp.focus({ window = "class:ux.c" })'
-key capslock+f
+key capslock+h
+expect_active a
+expect_win "a is fullscreen" a '.fullscreen == 2'
+key capslock+h
+expect_active c "Caps+h again wraps round to c"
 expect_win "c is fullscreen" c '.fullscreen == 2'
-key capslock+l
-note "focus after Caps+l" "$(active)"
-expect "observed: fullscreen is dropped here too" clients 'all(.[]; .fullscreen == 0)'
 
-step "Caps+F twice on the focused window: on, off, tiles unchanged"
-W=$(active)
-G=$(geom "$W")
-key capslock+f
-expect_win "$W is fullscreen" "$W" '.fullscreen == 2'
+step "Caps+l goes the other way"
+key capslock+l
+expect_active a
+expect_win "a is fullscreen" a '.fullscreen == 2'
+key capslock+l
+expect_active b
+expect_win "b is fullscreen" b '.fullscreen == 2'
+
+step "Caps+j / Caps+k cycle too (documents: every direction cycles while fullscreen)"
+key capslock+j
+note "after Caps+j from b" "$(active), fullscreen=$(wj "$(active)" .fullscreen)"
+key capslock+k
+expect_active b "Caps+k undoes Caps+j"
+
+step "Caps+F leaves fullscreen: every window is back in its tile"
 key capslock+f
 expect "no window is fullscreen" clients 'all(.[]; .fullscreen == 0)'
-check "$W is back in its tile" "$G" "$(geom "$W")"
+check "tiles unchanged" "$G_A|$G_B|$G_C" "$(geom a)|$(geom b)|$(geom c)"
 expect_event "fullscreen off event" '^fullscreen>>0$'
+expect_active b "focus stays on the window that was fullscreen last"
+
+step "a window opened while another is fullscreen takes the fullscreen over"
+key capslock+f
+expect_win "b is fullscreen" b '.fullscreen == 2'
+win d
+expect_active d
+expect_win "d is fullscreen" d '.fullscreen == 2 and .size == [1280, 720]'
+expect_win "b is not" b '.fullscreen == 0'
+key capslock+f
+expect "no window is fullscreen" clients 'all(.[]; .fullscreen == 0)'
+note "tiles after" "$(layout)"
+
+step "Caps+F twice on the focused window: on, off, tiles unchanged"
+G=$(geom d)
+key capslock+f
+expect_win "d is fullscreen" d '.fullscreen == 2'
+key capslock+f
+expect "no window is fullscreen" clients 'all(.[]; .fullscreen == 0)'
+check "d is back in its tile" "$G" "$(geom d)"

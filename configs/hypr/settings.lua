@@ -12,7 +12,11 @@ hl.config({
 	},
 
 	binds = {
-		movefocus_cycles_fullscreen = true, -- accordion: focus-cycling keeps working while fullscreen
+		-- On a fullscreen window Caps+h/l step to the previous/next window of the workspace
+		-- instead of looking for a neighbour. The window you land on is fullscreen too only
+		-- because of misc.on_focus_under_fullscreen below; on its own this option leaves
+		-- fullscreen on the first press.
+		movefocus_cycles_fullscreen = true,
 		-- Inside a tabbed group Caps+h/l walk the tabs first and leave the group at its
 		-- ends, like an AeroSpace accordion.
 		movefocus_cycles_groupfirst = true,
@@ -83,7 +87,12 @@ hl.config({
 		no_warps = true,
 	},
 
-	misc = {},
+	misc = {
+		-- A window that gets focus while another one is fullscreen takes the fullscreen
+		-- over (default: fullscreen is dropped). With movefocus_cycles_fullscreen this is
+		-- the accordion: Caps+F, then Caps+h/l flip through the windows full size.
+		on_focus_under_fullscreen = 1,
+	},
 
 	-- Hyprland 0.57 offers HDR to any fullscreen surface; Chromium accepts, so every
 	-- fullscreen toggle modesets the monitor and nvidia 620 stalls on the flip.
