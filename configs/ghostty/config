@@ -1,3 +1,11 @@
+# ghostty/config — the entry point, and the settings shared by both OSes.
+#
+# The last line pulls in `config-os`: config-linux or config-macos, linked under that
+# one name by the deploy manifest. Ghostty cannot branch on the OS, and it applies an
+# included file AFTER the file that includes it, so the OS file overrides this one.
+# The path is resolved against the directory of the live config (the symlink's own
+# directory, not the repo's), which is why config-os is linked next to it.
+
 # ---- Shell ----  (command is set per-OS in config-os)
 
 # ---- Title / cursor ----
@@ -13,3 +21,6 @@ font-size = 13
 # ---- Theme ----
 theme = "TokyoNight Storm"
 background-opacity = 0.98
+
+# ---- OS overrides (keep last) ----
+config-file = config-os

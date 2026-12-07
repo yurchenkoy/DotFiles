@@ -635,7 +635,7 @@ hi(0, "ClaudeReaderStatusWorking", { fg = c.orange2 })
 hi(0, "ClaudeReaderStatusWaiting", { fg = c.blue, bold = true })
 
 -- The 16 colours of :terminal, where Claude Code runs with its ANSI theme. These are
--- TokyoNight Storm's, the terminal's own theme (configs/common/ghostty/config-base), so
+-- TokyoNight Storm's, the terminal's own theme (configs/ghostty/config), so
 -- Claude looks the same inside Neovim as outside. Without them Neovim falls back to
 -- its built-in palette.
 local ansi = { "#1d202f", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#a9b1d6" }

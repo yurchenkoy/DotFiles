@@ -117,7 +117,7 @@ keymap:
 
   # ── 2a. Ghostty splits (Mac Ghostty parity) ────────────────────────────
   #   Ghostty-only: the targets are Ghostty chords (ctrl+shift+w is rebound to
-  #   close_surface in linux/ghostty/config-os). Rewriting Super+W here also keeps
+  #   close_surface in ghostty/config-linux). Rewriting Super+W here also keeps
   #   it from reaching Hyprland's SUPER+W window.close, which would kill all splits.
   - name: "Ghostty splits (Cmd → Ghostty chord)"
     exact_match: true

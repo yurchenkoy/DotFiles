@@ -13,7 +13,7 @@ export SSH_AUTH_SOCK="$HOME/.ssh/proton-pass-ssh-agent.sock"
 # Force emacs-style editing explicitly. (This does not affect nvim as the editor.)
 bindkey -e
 
-# Plugin source paths come from os.zsh ($ZSH_PLUGIN_*); see configs/{linux,macos}/zsh/os.zsh.
+# Plugin source paths come from the OS fragment ($ZSH_PLUGIN_*): os-linux.zsh / os-macos.zsh.
 
 # --- Python related ---
 # (macOS aliased python -> python3.11; on Fedora the system `python` is 3.14, so
@@ -374,6 +374,6 @@ bindkey '^[[Z' fzf-tab-complete                 # Shift+Tab
 
 
 # ---- Load zsh-autosuggestions (must be last) ----
-# Guarded: the path is distro-dependent (see linux/zsh/os.zsh), and an unguarded
+# Guarded: the path is distro-dependent (see os-linux.zsh), and an unguarded
 # source here errors on every single shell start when it is wrong.
 [[ -r "${ZSH_PLUGIN_AUTOSUGGEST:-}" ]] && source "$ZSH_PLUGIN_AUTOSUGGEST"

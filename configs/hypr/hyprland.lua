@@ -1,5 +1,5 @@
 -- Hyprland configuration. Rationale for the non-obvious choices lives in
--- packages/linux-packages.md under "Desktop notes".
+-- docs/desktop-notes.md.
 
 local home = os.getenv("HOME")
 
@@ -201,8 +201,7 @@ hl.on("hyprland.start", function()
 	hl.exec_cmd("mako")
 	hl.exec_cmd(home .. "/.local/bin/wallpaper-init") -- image, or a solid palette colour
 	-- First agent that exists wins. hyprpolkitagent is the Arch/first-party one; the
-	-- rest are distro-dependent paths. NOTE: none of these is currently installed on
-	-- this Fedora box, so there is no polkit agent running -- install one.
+	-- rest are distro-dependent paths (packages/arch.txt installs hyprpolkitagent).
 	hl.exec_cmd(
 		"sh -c 'for a in hyprpolkitagent "
 			.. "/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 "
