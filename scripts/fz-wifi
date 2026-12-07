@@ -41,7 +41,7 @@ menu() {
 # Exclusive focus on purpose: a stray click must not drop a half-typed password.
 ask_password() { # $1 = SSID. Prints the password; non-zero if cancelled.
 	fuzzel --dmenu --prompt-only="Password for $1: " --password --cache=/dev/null \
-		--anchor=top-right --x-margin=8 --y-margin=8 --width=38
+		--anchor=top-right --x-margin=8 --y-margin=8 --width=38 --placeholder=
 }
 
 wifi_dev() { nmcli -t -f DEVICE,TYPE device status | awk -F: '$2 == "wifi" && !n++ { print $1 }'; }
@@ -135,7 +135,7 @@ connect() { # $1 = SSID
 }
 
 main() {
-	local rescan=no dev radio current idx n_actions s mark lock
+	local rescan=no dev radio current idx s mark lock
 	local -a rows actions ssids
 	dev=$(wifi_dev) || die "NetworkManager is not answering"
 	[[ -n $dev ]] || die "No Wi-Fi device found"
@@ -148,52 +148,50 @@ main() {
 			scan "$rescan"
 			rescan=no
 			current=""
-			for s in "${order[@]}"; do
-				if [[ -n ${used[$s]:-} ]]; then current=$s; fi
-			done
-			rows+=("Rescan") actions+=(rescan)
-			rows+=("Turn Wi-Fi off") actions+=(off)
-			if [[ -n $current ]]; then rows+=("Disconnect from $current") actions+=(disconnect); fi
-			n_actions=${#rows[@]}
+			# Networks first, actions last: a stray Enter must not switch the radio off.
 			for s in "${order[@]}"; do
 				mark=" "
-				if [[ -n ${used[$s]:-} ]]; then mark="*"; fi
+				if [[ -n ${used[$s]:-} ]]; then
+					mark="*"
+					current=$s
+				fi
 				lock="    "
 				if [[ -n ${sec[$s]:-} && ${sec[$s]} != "--" ]]; then lock="lock"; fi
 				rows+=("$mark $(bars "${best[$s]}")  $lock  $s")
 				ssids+=("$s")
 			done
+			if [[ -n $current ]]; then rows+=("Disconnect from $current") actions+=(disconnect); fi
+			rows+=("Rescan") actions+=(rescan)
+			rows+=("Turn Wi-Fi off") actions+=(off)
 		else
 			rows+=("Turn Wi-Fi on") actions+=(on)
-			n_actions=1
 		fi
 
 		idx=$(printf '%s\n' "${rows[@]}" | menu --prompt="Wi-Fi  ") || exit 0
 		[[ $idx =~ ^[0-9]+$ ]] || exit 0 # typed text that matches no row
-		if ((idx < n_actions)); then
-			case ${actions[idx]} in
-				rescan) rescan=yes ;;
-				off)
-					nmcli radio wifi off || die "Could not turn Wi-Fi off"
-					exit 0
-					;;
-				on)
-					nmcli radio wifi on || die "Could not turn Wi-Fi on"
-					sleep 2 # the device needs a moment before a scan returns anything
-					rescan=yes
-					;;
-				disconnect)
-					nmcli device disconnect "$dev" >/dev/null || die "Could not disconnect"
-					exit 0
-					;;
-			esac
-		else
-			((idx - n_actions < ${#ssids[@]})) || exit 0
-			s=${ssids[idx - n_actions]}
+		((idx < ${#rows[@]})) || exit 0
+		if ((idx < ${#ssids[@]})); then
+			s=${ssids[idx]}
 			if [[ -n ${used[$s]:-} ]]; then exit 0; fi # already connected
 			connect "$s" || exit 1
 			exit 0
 		fi
+		case ${actions[idx - ${#ssids[@]}]} in
+			rescan) rescan=yes ;;
+			off)
+				nmcli radio wifi off || die "Could not turn Wi-Fi off"
+				exit 0
+				;;
+			on)
+				nmcli radio wifi on || die "Could not turn Wi-Fi on"
+				sleep 2 # the device needs a moment before a scan returns anything
+				rescan=yes
+				;;
+			disconnect)
+				nmcli device disconnect "$dev" >/dev/null || die "Could not disconnect"
+				exit 0
+				;;
+		esac
 	done
 }
 main "$@"

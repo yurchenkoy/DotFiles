@@ -40,7 +40,7 @@ refresh_bar() { pkill -RTMIN+11 waybar 2>/dev/null || true; } # custom/bluetooth
 is_connected() { bt info "$1" 2>/dev/null | grep -q 'Connected: yes'; }
 
 main() {
-	local show idx n_actions mac name line
+	local show idx mac name line
 	local -a rows=() actions=() macs=() names=()
 	local -A connected=()
 
@@ -48,13 +48,12 @@ main() {
 	[[ $show == *Powered:* ]] || die "No Bluetooth adapter found (is bluetooth.service running?)"
 
 	if [[ $show == *"Powered: yes"* ]]; then
-		rows+=("Turn Bluetooth off") actions+=(off)
-		rows+=("Pair a new device…") actions+=(pair)
-		n_actions=${#rows[@]}
 		# Lines look like "Device AA:BB:CC:DD:EE:FF Name with spaces".
 		while read -r _ mac _; do
 			if [[ -n ${mac:-} ]]; then connected[$mac]=1; fi
 		done < <(bt devices Connected 2>/dev/null)
+		# Devices first, actions last: a stray Enter must not switch the adapter off
+		# under a Bluetooth keyboard.
 		while IFS= read -r line; do
 			[[ $line == Device\ * ]] || continue
 			line=${line#Device }
@@ -63,16 +62,18 @@ main() {
 			macs+=("$mac") names+=("$name")
 			if [[ -n ${connected[$mac]:-} ]]; then rows+=("* $name"); else rows+=("  $name"); fi
 		done < <(bt devices Paired 2>/dev/null)
+		rows+=("Pair a new device…") actions+=(pair)
+		rows+=("Turn Bluetooth off") actions+=(off)
 	else
 		rows+=("Turn Bluetooth on") actions+=(on)
-		n_actions=1
 	fi
 
 	idx=$(printf '%s\n' "${rows[@]}" | menu --prompt="Bluetooth  ") || exit 0
 	[[ $idx =~ ^[0-9]+$ ]] || exit 0 # typed text that matches no row
+	((idx < ${#rows[@]})) || exit 0
 
-	if ((idx < n_actions)); then
-		case ${actions[idx]} in
+	if ((idx >= ${#macs[@]})); then
+		case ${actions[idx - ${#macs[@]}]} in
 			off) bt power off >/dev/null || die "Could not turn Bluetooth off" ;;
 			on)
 				rfkill unblock bluetooth 2>/dev/null || true
@@ -84,9 +85,8 @@ main() {
 		exit 0
 	fi
 
-	((idx - n_actions < ${#macs[@]})) || exit 0
-	mac=${macs[idx - n_actions]}
-	name=$(esc "${names[idx - n_actions]}")
+	mac=${macs[idx]}
+	name=$(esc "${names[idx]}")
 	if [[ -n ${connected[$mac]:-} ]]; then
 		bt disconnect "$mac" >/dev/null 2>&1 || true
 		if is_connected "$mac"; then
