@@ -16,19 +16,10 @@ hl.bind(hyper .. " + SUPER + l", actions.move_or_reorder("r"))
 hl.bind(hyper .. " + SUPER + k", hl.dsp.window.move({ direction = "u", group_aware = true }))
 hl.bind(hyper .. " + SUPER + j", hl.dsp.window.move({ direction = "d", group_aware = true }))
 
--- Workspaces — Caps + 1-9; move window there — Caps + Super + 1-9.
--- `silent` has no Lua equivalent, so re-focus the previous workspace after the move.
-local function move_to_workspace_silent(n)
-	return function()
-		local cur = hl.get_active_workspace().id
-		hl.dispatch(hl.dsp.window.move({ workspace = n }))
-		hl.dispatch(hl.dsp.focus({ workspace = cur }))
-	end
-end
-
+-- Workspaces — Caps + 1-9; send the window there and stay here — Caps + Super + 1-9.
 for i = 1, 9 do
 	hl.bind(hyper .. " + " .. i, hl.dsp.focus({ workspace = i }))
-	hl.bind(hyper .. " + SUPER + " .. i, move_to_workspace_silent(i))
+	hl.bind(hyper .. " + SUPER + " .. i, hl.dsp.window.move({ workspace = i, follow = false }))
 end
 
 -- App launcher — Super+Space. Also the dmenu front-end for the fz-* wrappers.

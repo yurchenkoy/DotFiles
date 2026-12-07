@@ -11,9 +11,10 @@ Non-obvious things that cost time to work out. Each one is a decision you can ac
   separate binary and still parses its own `.conf`.
 - Check edits with `Hyprland --verify-config -c ~/.config/hypr/hyprland.lua` — no compositor needed.
 - The format is picked at startup: switching needs a full logout/login, not `hyprctl reload`.
-- `movetoworkspacesilent` has no Lua equivalent. `silent` is not a valid key, and unknown keys are
-  dropped *without error* when a valid one is present, so the naive port silently follows the
-  window; `binds.lua` re-focuses the previous workspace instead.
+- `movetoworkspacesilent` is `hl.dsp.window.move({ workspace = n, follow = false })`. `silent` is
+  not a valid key, and unknown keys inside a dispatcher's table are dropped *without error*, so a
+  port that writes `silent = true` quietly follows the window. The same trap: `action = "set"`
+  means *toggle* for `float`, `pin` and `group.lock` (they take `enable` / `disable` / `toggle`).
 - Scripted dispatches need the new form: `hyprctl dispatch 'hl.dsp.focus({ workspace = 3 })'`.
   `hl.dsp.exec_raw` is not a legacy escape hatch despite upstream suggestions — it execs a binary.
 - **`MOD3` must be uppercase.** The Lua key parser rejects `Mod3`, silently binding nothing.

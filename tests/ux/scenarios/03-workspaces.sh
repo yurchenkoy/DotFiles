@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 #: Kind: asserts.
-#: Caps+1…9 focuses a workspace. Caps+Super+1…9 sends the focused window there "silently":
-#: the bind is a Lua function that moves the window and re-focuses the workspace you were on.
+#: Caps+1…9 focuses a workspace. Caps+Super+1…9 sends the focused window there "silently"
+#: (`window.move` with `follow = false`): the view stays on the workspace you were on.
 
 win a
 win b
@@ -34,7 +34,7 @@ expect_win "b is on workspace 1" b '.workspace.id == 1'
 expect_ws 3 "active workspace is still 3"
 check "nothing is focused on the empty workspace" none "$(active)"
 
-step "the same through rig_fire (the bind is a Lua function)"
+step "the same through rig_fire"
 key capslock+1
 expect_ws 1
 note "focus on return to workspace 1" "$(active)"
