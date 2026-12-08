@@ -28,6 +28,11 @@ typeset -ga DOTFILES_RECORDS=(
   "fsh|both|file|configs/common/fsh/tokyodark.ini|$HOME/.config/fsh/tokyodark.ini|$HOME/.config/fsh/tokyodark.ini"
   # clangd user config: rules for ESP-IDF sources under ~/.espressif (esp-idf.lua in nvim)
   "clangd|both|file|configs/common/clangd/config.yaml|$HOME/Library/Preferences/clangd/config.yaml|$HOME/.config/clangd/config.yaml"
+  # superfile: config + custom theme only. Linking config.toml is safe: spf rewrites it only on
+  # --fix-config-file, writing through the link. The theme/ dir also holds the ~20 bundled themes
+  # spf re-extracts on upgrade, so only our theme file is linked into it.
+  "superfile|both|file|configs/common/superfile/config.toml|$HOME/Library/Application Support/superfile/config.toml|$HOME/.config/superfile/config.toml"
+  "superfile-theme|both|file|configs/common/superfile/theme/tokyo-dark-plus.toml|$HOME/Library/Application Support/superfile/theme/tokyo-dark-plus.toml|$HOME/.config/superfile/theme/tokyo-dark-plus.toml"
   # Rex terminal config (Lua); dir-linked so files init.lua require()s stay in the repo
   "rex|both|dir|configs/common/rex|$HOME/.config/rex|$HOME/.config/rex"
   # linked, so the plugin manager's lazy-lock.json lands in the repo (tracked, wanted)
