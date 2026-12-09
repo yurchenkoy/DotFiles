@@ -1151,6 +1151,25 @@ function M.setup(group)
       typed = vim.uv.hrtime() / 1e6
       note_later()
     end
+    -- Enter at the Claude prompt with text in its box, no dialog up: a prompt sent
+    -- (or queued), and the conversation goes to its end (view.lua, View:sent). The
+    -- key goes on to Claude as it is.
+    local s = session.current
+    if
+      keys == "\r"
+      and s
+      and s.box
+      and not s.panel
+      and (s.state == "idle" or s.state == "running")
+      and api.nvim_get_current_buf() == s.buf
+      and api.nvim_get_mode().mode == "t"
+    then
+      vim.schedule(function()
+        if session.current == s then
+          s.view:sent()
+        end
+      end)
+    end
   end, api.nvim_create_namespace("claude_reader_keys"))
   -- (The focus also moves without a key: to the prompt for a dialog, and back.)
   api.nvim_create_autocmd({ "WinEnter", "ModeChanged" }, { group = group, callback = note_later })

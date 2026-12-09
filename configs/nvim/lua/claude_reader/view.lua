@@ -389,6 +389,21 @@ function View:to_end(win)
   end)
 end
 
+-- The person sent a prompt (Enter at the Claude prompt, or the draft written): the
+-- windows of the reader go to the end and follow, as Claude Code's view does on
+-- Enter. Right away, not once the prompt is in the conversation: that waits for its
+-- transcript row, and for a prompt that was queued, for the turn it goes into. Not
+-- the window the person is in, which is none of the reader's when they send.
+function View:sent()
+  local current = api.nvim_get_current_win()
+  for _, win in ipairs(api.nvim_buf_is_loaded(self.buf) and vim.fn.win_findbuf(self.buf) or {}) do
+    if win ~= current then
+      self.follow[win] = true
+      self:to_end(win)
+    end
+  end
+end
+
 -- The last prompt's block, its position, and a mark that changes when another prompt
 -- takes its place. (Not the block's key: that also changes when a prompt first shown
 -- from the live file gets its transcript row.)
