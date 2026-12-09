@@ -15,6 +15,11 @@ bindkey -e
 
 # Plugin source paths come from the OS fragment ($ZSH_PLUGIN_*): os-linux.zsh / os-macos.zsh.
 
+# --- .NET global tools (csharp-ls, dotnet-ef) ---
+# The macOS installer adds a literal "~/.dotnet/tools" to PATH via /etc/paths.d,
+# which nothing expands, so the tools are not found without this.
+export PATH="$HOME/.dotnet/tools:$PATH"
+
 # --- Python related ---
 # (macOS aliased python -> python3.11; on Arch the system `python` is the current
 # release, so no alias is needed.)
