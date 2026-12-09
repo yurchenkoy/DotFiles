@@ -603,6 +603,7 @@ function Session:send(text)
   -- A paste ends with an escape sequence; none can be part of it.
   text = text:gsub("\27", "")
   vim.fn.chansend(self.job, "\27[200~" .. text .. "\27[201~\r")
+  self.view:sent()
   return true
 end
 
