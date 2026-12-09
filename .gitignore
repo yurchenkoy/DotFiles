@@ -11,3 +11,14 @@ configs/waybar/colors.css
 
 # Agent working notes (local only; see notes/README.md on the machine that has them)
 notes/
+
+# Alfred: its preferences folder (Advanced → Set preferences folder) points at configs/alfred,
+# so Alfred writes straight into this repo. Tracked: preferences, themes and the workflows
+# listed below. Ignored: per-Mac settings (preferences/local/<Mac hash>: hotkey, selected
+# theme), Alfred Remote's stock pages, and any workflow not listed (Gallery ones are
+# reinstalled from the Gallery).
+configs/alfred/Alfred.alfredpreferences/preferences/local/
+configs/alfred/Alfred.alfredpreferences/remote/
+configs/alfred/Alfred.alfredpreferences/workflows/*
+!configs/alfred/Alfred.alfredpreferences/workflows/user.workflow.1E6D9166-97F3-4613-9ED3-8A9FD89A5727/
+!configs/alfred/Alfred.alfredpreferences/workflows/user.workflow.A1E49152-52FF-4316-A950-0D53D3685848/
