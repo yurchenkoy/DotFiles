@@ -146,6 +146,7 @@ local function start(args)
     on_attach = window.attach,
     on_delete = deleted,
     on_exit = function(s, code)
+      require("claude_reader.rex").status(nil)
       vacate(s)
       vim.schedule(function()
         status.refresh()
@@ -249,6 +250,10 @@ function M.setup()
     if state then
       window.sync(s)
       status.refresh()
+    end
+    -- (In Rex: what Claude is doing, for its tab and its notifications, see rex.lua.)
+    if state then
+      require("claude_reader.rex").status(s)
     end
   end
 
