@@ -15,6 +15,11 @@ bindkey -e
 
 # Plugin source paths come from os.zsh ($ZSH_PLUGIN_*); see configs/{linux,macos}/zsh/os.zsh.
 
+# --- .NET global tools (csharp-ls, dotnet-ef) ---
+# The macOS installer adds a literal "~/.dotnet/tools" to PATH via /etc/paths.d,
+# which nothing expands, so the tools are not found without this.
+export PATH="$HOME/.dotnet/tools:$PATH"
+
 # --- Python related ---
 # (macOS aliased python -> python3.11; on Fedora the system `python` is 3.14, so
 # no alias is needed.)
