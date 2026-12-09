@@ -35,14 +35,15 @@ right one.
 | git | both | `~/.config/git/config` (shared); `~/.gitconfig` is per-machine, untracked — gh writes there |
 | ghostty | both | mac: `~/Library/Application Support/com.mitchellh.ghostty/`, linux: `~/.config/ghostty/` (`config` + `config-os`) |
 | clangd | both | mac: `~/Library/Preferences/clangd/`, linux: `~/.config/clangd/` |
-| karabiner / aerospace / alfred | macOS | `~/.config/...`, `~/Library/...` |
+| karabiner / aerospace | macOS | `~/.config/...` |
+| alfred | macOS | not linked: Alfred's preferences folder is `configs/alfred` (see Setup — a Mac) |
 | xremap / hypr / waybar / mako / fuzzel / wlogout / theme | Linux | `~/.config/...` (desktop, see below) |
 | `dotfiles-distribute`, `dotfiles-collect`, `deploy-datahub` | both | `~/.local/bin/` |
 | `theme-apply`, `wallpaper-init` | Linux | `~/.local/bin/` |
 | `fz-audio`, `fz-bluetooth`, `fz-wifi`, `fz-emoji`, `fz-keys`, `fz-pass`, `fz-vpn`, `clip-menu`, `ocr-region`, `screenrec`, `lock-suspend` | Linux | `~/.local/bin/` |
 
 Every live path is a symlink into this repo, except records marked `copy` in the manifest
-(Alfred). The full list is `DOTFILES_RECORDS` in `scripts/lib/config-map.zsh`: that file is the
+(none today). The full list is `DOTFILES_RECORDS` in `scripts/lib/config-map.zsh`: that file is the
 source of truth, this table is a summary.
 
 ## Setup — a fresh Arch Linux machine
@@ -69,10 +70,18 @@ config pulls in. Without `~/.config/hypr/colors.lua` Hyprland does not start at 
 ## Setup — a Mac
 1. Install Homebrew.
 2. `git clone https://github.com/yurchenkoy/DotFiles ~/Documents/DotFiles && cd ~/Documents/DotFiles`
-3. `./setup.sh` — runs `brew bundle` on `packages/Brewfile`, deploys the links and the Alfred
-   bundle, applies the fsh theme.
+3. `./setup.sh` — runs `brew bundle` on `packages/Brewfile`, deploys the links, applies the fsh
+   theme.
 4. Do the printed steps: the one-time `chmod go-w` on Homebrew's share directories, Proton Pass,
-   `gh auth login` (answer **Yes** to the Git credentials question).
+   `gh auth login` (answer **Yes** to the Git credentials question), and Alfred (below).
+
+**Alfred.** Alfred reads its settings straight from the repo: in Alfred, Settings → Advanced →
+Set preferences folder → `configs/alfred` in this clone. Tracked are the preferences, the themes
+and two own workflows (Command CheatSheet, Ghostty); `.gitignore` keeps out what Alfred keeps per
+Mac (`preferences/local/`: the hotkey and the selected theme, set by hand on each Mac), Alfred
+Remote's pages and any other workflow (Gallery workflows, such as Notes, are installed from the
+Gallery). A changed setting shows up in `git status`. To track a new workflow of your own, add a
+`!` line for its folder next to the others in `.gitignore`.
 
 ## Setup — a machine that already has an older version
 `git pull && ./setup.sh`. The same command migrates: links that point at paths the repo no
@@ -221,7 +230,7 @@ dotfiles-distribute              # show the plan, ask, apply. Nothing to do → 
 dotfiles-distribute --yes        # apply without asking
 dotfiles-distribute --dry-run    # show the plan, touch nothing
 dotfiles-distribute --check      # exit 1 if anything is missing, wrong, dangling or stale
-dotfiles-collect                 # only `copy`-mode records (macOS Alfred) + the Brewfile
+dotfiles-collect                 # only `copy`-mode records (none today) + the Brewfile
 ```
 
 What a run guarantees:
@@ -238,8 +247,8 @@ Links into a *different* checkout of this repo are left alone unless a record cl
 
 **Linked, not copied.** `copy` mode is only for apps that save by writing a temp file and renaming
 it over the target — that turns the symlink into a real file and detaches it from the repo.
-Alfred's bundle is the known case. If a tracked file ever becomes a real file after using an app's
-GUI, that app needs `copy` too. For a `copy` record, `dotfiles-collect` takes the live version
+No record needs it today (Alfred uses its own preferences-folder setting instead). If a tracked
+file ever becomes a real file after using an app's GUI, that app needs `copy` too. For a `copy` record, `dotfiles-collect` takes the live version
 into the repo; `dotfiles-distribute` puts the repo's version live when the two differ (the live
 one goes to the backup directory first).
 

@@ -10,8 +10,9 @@
 # LINK is the rule: the live path is a symlink into the repo, so there is one copy of
 # every config and a repo edit is live at once. COPY is only for apps that save by
 # writing a temp file and renaming it over the target, which replaces a symlink with a
-# regular file and silently detaches the config from the repo. Alfred's bundle is the
-# known case; `dotfiles-collect` pulls such records back into the repo.
+# regular file and silently detaches the config from the repo; `dotfiles-collect` pulls
+# such records back into the repo. No record uses it today. Alfred is not in this list:
+# its own preferences-folder setting points at configs/alfred (see the README).
 #
 # What is deployed is exactly this list. A link the list stops claiming is removed on
 # the next `dotfiles-distribute` run, so renaming or deleting a record needs no cleanup.
@@ -62,8 +63,6 @@ typeset -ga DOTFILES_RECORDS=(
   # --- macOS only ---
   "macos|link|configs/karabiner/karabiner.json|$HOME/.config/karabiner/karabiner.json"
   "macos|link|configs/aerospace/aerospace.toml|$HOME/.config/aerospace/aerospace.toml"
-  # COPY: Alfred rewrites this bundle wholesale. The only record collect still needs.
-  "macos|copy|configs/alfred/Alfred.alfredpreferences|$HOME/Library/Application Support/Alfred/Alfred.alfredpreferences"
 
   # --- Linux desktop: master palette + one folder per app ---
   #   theme-apply's generated fragments land in the repo for directory records

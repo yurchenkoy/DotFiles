@@ -218,6 +218,17 @@ else
     "Proton Pass: enable its SSH agent and unlock the vault (commit signing)"
     "gh auth login (answer Yes to \"Authenticate Git with your GitHub credentials?\")"
   )
+  # Alfred is not a record: its own preferences-folder setting points at the repo. It
+  # names the bundle it uses in prefs.json ("current"); say nothing once that is ours.
+  alfred_prefs="$HOME/Library/Application Support/Alfred/prefs.json"
+  alfred_bundle="$REPO_DIR/configs/alfred/Alfred.alfredpreferences"
+  alfred_current=""
+  [[ -r "$alfred_prefs" ]] && command -v jq &>/dev/null &&
+    alfred_current="$(jq -r '.current // empty' "$alfred_prefs" 2>/dev/null)"
+  # Compared resolved: either path may run through a symlink (/tmp, a linked clone).
+  if [[ -z "$alfred_current" || "${alfred_current:A}" != "${alfred_bundle:A}" ]]; then
+    TODO+=("Alfred: Settings → Advanced → Set preferences folder → $REPO_DIR/configs/alfred (once per Mac); then set the hotkey and theme there, which Alfred keeps per Mac")
+  fi
 fi
 step "left for you (needs root, a login or a GUI; skip what is already done)"
 for t in "${TODO[@]}"; do say "  •  $t"; done
