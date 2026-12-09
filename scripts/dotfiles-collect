@@ -2,9 +2,9 @@
 # dotfiles-collect — pull live configs back INTO the repo.
 #
 # Only `copy`-mode records need this: linked configs are already the repo's own files,
-# so editing them live edits the repo directly and there is nothing to collect. That
-# leaves the (macOS-only) Alfred bundle, plus the Brewfile refresh, so on Linux this
-# script has nothing to do.
+# so editing them live edits the repo directly and there is nothing to collect. No record
+# uses copy mode today, which leaves the Brewfile refresh on macOS; on Linux this script
+# has nothing to do.
 #
 # Usage: dotfiles-collect [--dry-run] [--yes]
 set -euo pipefail
