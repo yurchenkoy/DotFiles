@@ -6,6 +6,12 @@
 -- Layout: every block (render.lua) is its lines after one empty line. That empty line
 -- carries the block's header ("You · 14:02") as a virtual line below it, which unlike
 -- a virtual line above the first line is always visible.
+--
+-- Following, as Claude Code's own view does it: a window showing the reader keeps the
+-- conversation's end in sight as it grows, until the person scrolls it back. It
+-- follows again once they bring the end back into sight, or send a prompt. Whether a
+-- window follows is decided when the person moves it (see `at_end`) and kept until
+-- they move it again: text coming in doesn't decide it.
 
 local render = require("claude_reader.render")
 
@@ -28,10 +34,38 @@ local ns_turns = api.nvim_create_namespace("claude_reader_turns")
 ---@field dirty boolean something changed since the last draw
 ---@field seen? string the last prompt (see last_prompt) when the reader was last looked at
 ---@field saved? table the window view when the reader was last left
----@field at_end? boolean the cursor was on the last line then
+---@field at_end? boolean the window followed the conversation then
+---@field follow table<integer, boolean> per window showing the reader: it follows the conversation
+---@field drawn? string the last prompt (see last_prompt) as last drawn
 ---@field again? uv.uv_timer_t puts the windows at the end there once more
 local View = {}
 View.__index = View
+
+-- Is the window at the conversation's end? In the window the person is in, that is
+-- its cursor on the last line: one moved up to read or yank a line stays put. In any
+-- other, the last line on screen: a window scrolled with the mouse, or left with the
+-- end in sight.
+---@param win integer
+---@param buf integer
+---@param focused boolean
+local function at_end(win, buf, focused)
+  local total = api.nvim_buf_line_count(buf)
+  if focused then
+    return api.nvim_win_get_cursor(win)[1] == total
+  end
+  return vim.fn.line("w$", win) >= total
+end
+
+-- Does the window follow the conversation? One not decided yet does if its cursor is
+-- on the last line.
+---@param win integer
+function View:follows(win)
+  local follows = self.follow[win]
+  if follows == nil then
+    follows = api.nvim_win_get_cursor(win)[1] == api.nvim_buf_line_count(self.buf)
+  end
+  return follows
+end
 
 -- "14:02" for today, "Nov 14 14:02" for another day, from a row's UTC timestamp.
 local function clock(ts)
@@ -69,7 +103,7 @@ end
 ---@return claude_reader.View
 function M.new(opts)
   local buf = api.nvim_create_buf(true, true)
-  local self = setmetatable({ buf = buf, blocks = {}, source = opts.source, dirty = true }, View)
+  local self = setmetatable({ buf = buf, blocks = {}, follow = {}, source = opts.source, dirty = true }, View)
   vim.bo[buf].bufhidden = "hide"
   vim.bo[buf].swapfile = false
   vim.bo[buf].modifiable = false
@@ -126,23 +160,60 @@ function M.new(opts)
       local win = vim.fn.bufwinid(buf)
       if win ~= -1 then
         self.saved = api.nvim_win_call(win, vim.fn.winsaveview)
-        self.at_end = self.saved.lnum == api.nvim_buf_line_count(buf)
+        self.at_end = self:follows(win)
+        self.follow[win] = nil
       end
       self.seen = select(3, self:last_prompt())
     end,
   })
-  -- A window of the reader that is at the conversation's end changed size (the Claude
+  -- The person moves the cursor in the reader: following while it is on the last line.
+  api.nvim_create_autocmd("CursorMoved", {
+    group = group,
+    buffer = buf,
+    callback = function()
+      local win = api.nvim_get_current_win()
+      self.follow[win] = at_end(win, buf, true)
+    end,
+  })
+  -- A window of the reader scrolled: by the person (the mouse wheel, which needn't
+  -- enter it, <C-e>) or by `to_end`. Not one that changed size: the Claude prompt
+  -- under it growing scrolls it too, and the person had no part in that.
+  api.nvim_create_autocmd("WinScrolled", {
+    group = group,
+    callback = function()
+      local current = api.nvim_get_current_win()
+      for key, change in pairs(vim.v.event) do
+        local win = tonumber(key)
+        if
+          win
+          and change.width == 0
+          and change.height == 0
+          and api.nvim_win_is_valid(win)
+          and api.nvim_win_get_buf(win) == buf
+        then
+          self.follow[win] = at_end(win, buf, win == current)
+        end
+      end
+    end,
+  })
+  -- The person leaves a window of the reader, back to the prompt say: it follows if
+  -- the end is in sight, wherever the cursor was left.
+  api.nvim_create_autocmd("WinLeave", {
+    group = group,
+    buffer = buf,
+    callback = function()
+      local win = api.nvim_get_current_win()
+      self.follow[win] = at_end(win, buf, false)
+    end,
+  })
+  -- A window of the reader that follows the conversation changed size (the Claude
   -- prompt under it grew for a dialog, and shrank again): still at the end, and with
   -- its rows full.
   api.nvim_create_autocmd("WinResized", {
     group = group,
     callback = function()
       for _, win in ipairs(vim.v.event.windows or {}) do
-        if
-          api.nvim_win_is_valid(win)
-          and api.nvim_win_get_buf(win) == buf
-          and api.nvim_win_get_cursor(win)[1] == api.nvim_buf_line_count(buf)
-        then
+        if api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == buf and self:follows(win) then
           self:to_end(win)
         end
       end
@@ -220,10 +291,10 @@ function View:draw()
     lines = { "" } -- nothing left to show; a buffer keeps one line
   end
 
-  -- Windows sitting on the last line follow the conversation as it grows.
+  -- (Asked before the lines change: a window not decided yet goes by its cursor.)
   local following = {}
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-    following[win] = api.nvim_win_get_cursor(win)[1] == total
+    following[win] = self:follows(win)
   end
 
   local current = api.nvim_buf_get_lines(buf, start, -1, false)
@@ -256,6 +327,20 @@ function View:draw()
   end
   self.blocks = new
 
+  -- A prompt was sent (or the conversation is another: /resume, /clear, a rewind):
+  -- every window follows again, as Claude Code's view goes to the end with a prompt.
+  -- Not the window the person is in: a prompt that was queued comes in on its own,
+  -- maybe while they are reading further up.
+  local mark = select(3, self:last_prompt())
+  if mark ~= self.drawn then
+    self.drawn = mark
+    for win in pairs(following) do
+      if win ~= api.nvim_get_current_win() then
+        following[win], self.follow[win] = true, true
+      end
+    end
+  end
+
   -- Neovim raises TextChanged for the buffer the cursor is in only, and the reader is
   -- mostly watched from the Claude prompt. render-markdown redraws on that event.
   if api.nvim_get_current_buf() ~= buf then
@@ -277,7 +362,7 @@ end
 -- "screen" in LazyVim). Either would leave it showing the last lines alone, over
 -- empty rows.
 --
--- And once more a moment later, for the windows still at the end then: where a
+-- And once more a moment later, for the windows still following then: where a
 -- window comes to show the buffer its rows aren't laid out yet, and render-markdown
 -- hides lines (a code block's fences) a moment after they are drawn, each of which
 -- leaves a row empty at the window's foot.
@@ -296,7 +381,7 @@ function View:to_end(win)
   self.again:start(AGAIN_MS, 0, function()
     vim.schedule(function()
       for _, at in ipairs(api.nvim_buf_is_loaded(buf) and vim.fn.win_findbuf(buf) or {}) do
-        if api.nvim_win_get_cursor(at)[1] == api.nvim_buf_line_count(buf) then
+        if self:follows(at) then
           foot(at)
         end
       end
@@ -320,7 +405,8 @@ function View:last_prompt()
 end
 
 -- A window starts showing the reader. If a prompt was sent since the reader was last
--- looked at, go to the start of its reply; otherwise back to where the cursor was.
+-- looked at, go to the start of its reply; otherwise back to where the cursor was,
+-- following the conversation if it was then.
 ---@param win integer
 function View:entered(win)
   -- Local to this buffer in this window: other buffers the window shows are untouched.
@@ -336,7 +422,10 @@ function View:entered(win)
       local reply = self.blocks[index + 1] or prompt
       api.nvim_win_set_cursor(win, { reply.row + 1, 0 })
       vim.cmd("normal! zt")
-    elseif self.at_end then
+      self.follow[win] = false
+    elseif self.at_end ~= false then
+      -- (Also the first time: the conversation starts at its end.)
+      self.follow[win] = true
       -- (Not only the cursor there: Neovim would put a line it jumps to in the
       -- window's middle, over empty rows. And again once the command that shows the
       -- buffer is done: with 'jumpoptions' "view", as LazyVim has it, Neovim then
@@ -345,12 +434,13 @@ function View:entered(win)
       self:to_end(win)
       vim.schedule(function()
         local there = api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == self.buf
-        if there and api.nvim_win_get_cursor(win)[1] == api.nvim_buf_line_count(self.buf) then
+        if there and self:follows(win) then
           self:to_end(win)
         end
       end)
-    elseif self.saved then
+    else
       vim.fn.winrestview(self.saved)
+      self.follow[win] = false
     end
   end)
 end
