@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# lock-suspend — lock the screen, wait until Hyprland reports the session locked, then
+# suspend. wlogout's Sleep button runs this, so the machine never wakes up unlocked.
+# There is no idle daemon and no timer: this runs only when asked.
+#
+# If the lock cannot be confirmed within 5 s the machine is NOT suspended: a critical
+# notification says why. Sleeping unlocked while the button promised a lock would be
+# the worse surprise; `systemctl suspend` in a terminal still sleeps without locking.
+set -euo pipefail
+
+APP=lock
+die() {
+  notify-send -a "$APP" -u critical "Not suspending" "$1" 2>/dev/null || true
+  printf 'lock-suspend: %s\n' "$1" >&2
+  exit 1
+}
+locked() { [[ $(hyprctl locked 2>/dev/null) == true ]]; }   # prints true/false (0.57)
+
+command -v hyprlock >/dev/null || die "hyprlock is not installed, so the screen cannot be locked."
+
+# pidof guard: a second hyprlock on top of the first cannot be dismissed cleanly.
+# --immediate-render/--no-fade-in: the lock surface is opaque at once, so the first
+# frame after resume is the lock screen, not the desktop.
+if ! pidof -q hyprlock; then
+  hyprlock --immediate-render --no-fade-in >/dev/null 2>&1 &
+  disown
+fi
+
+for _ in {1..50}; do
+  locked && exec systemctl suspend
+  sleep 0.1
+done
+die "The lock screen did not come up (check ~/.config/hypr/hyprlock.conf)."

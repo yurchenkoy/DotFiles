@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# clip-menu — clipboard history picker: cliphist + fuzzel. Bound to Caps+V.
+#   Return             copy the entry back to the clipboard (paste it yourself)
+#   Shift+Delete       remove the highlighted entry, menu stays open
+#   Ctrl+Shift+Delete  clear the whole history (asks first)
+# History is filled by the two `wl-paste --watch cliphist store` lines in
+# configs/hypr/autostart.lua; this script only reads and prunes it. Copies that carry
+# the password-manager hint (x-kde-passwordManagerHint) never get in: wl-paste marks
+# them CLIPBOARD_STATE=sensitive and cliphist skips those by itself.
+set -euo pipefail
+
+APP=clipboard
+die() { notify-send -a "$APP" -u critical "Clipboard history" "$1"; exit 1; }
+for dep in cliphist fuzzel wl-copy; do
+  command -v "$dep" >/dev/null || die "Missing dependency: $dep is not installed"
+done
+
+# fuzzel exits 10 for custom-1 and 11 for custom-2 (man 5 fuzzel.ini), after printing
+# the highlighted row. The keys are passed per invocation so they exist only in this
+# menu. Shift+Delete is fuzzel's default for `expunge`, which must be unmapped first
+# (and is meaningless here, since caching is off: previews must never reach a cache file).
+RC_DELETE=10
+RC_WIPE=11
+menu() {
+  fuzzel --dmenu --with-nth=2 --no-sort --cache=/dev/null \
+    --width=80 --lines=12 \
+    --prompt="clip  " --placeholder="Shift+Del remove · Ctrl+Shift+Del clear all" \
+    --override=key-bindings.expunge=none \
+    --override=key-bindings.custom-1=Shift+Delete \
+    --override=key-bindings.custom-2=Control+Shift+Delete
+}
+
+# `cliphist list` prints "<id>\t<preview>", newest first. Two cosmetic rewrites:
+#  - a browser "copy image" also offers text/html, which the text watcher stores as a
+#    "<meta http-equiv=...><img ...>" row next to the real image row: hide it.
+#  - image rows read "[[ binary data 1 MiB png 2560x1440 ]]": make them scannable.
+# Only column 2 is shown (--with-nth); the id in column 1 is what decode/delete use.
+rows() {
+  cliphist list 2>/dev/null | sed -E \
+    -e '/^[0-9]+\t<meta http-equiv=/d' \
+    -e 's/^([0-9]+)\t\[\[ binary data ([0-9]+ [A-Za-z]+) ([a-z]+) ([0-9]+x[0-9]+) \]\]$/\1\tImage  \4  \3  \2/' ||
+    true # no database yet: treat as empty
+}
+
+while :; do
+  list=$(rows)
+  if [[ -z $list ]]; then
+    notify-send -a "$APP" -u low "Clipboard history" "Nothing copied yet"
+    exit 0
+  fi
+
+  rc=0
+  pick=$(printf '%s\n' "$list" | menu) || rc=$?
+  # Typed text that matches no row comes back verbatim: only accept "<id>\t...".
+  [[ $pick =~ ^([0-9]+)$'\t'(.*)$ ]] || exit 0
+  id=${BASH_REMATCH[1]}
+  preview=${BASH_REMATCH[2]}
+
+  case $rc in
+    0)
+      # Images: state the type instead of letting wl-copy guess through xdg-mime.
+      if [[ $preview =~ ^Image\ \ [0-9]+x[0-9]+\ \ ([a-z]+)\ \  ]]; then
+        cliphist decode "$id" | wl-copy --type "image/${BASH_REMATCH[1]}"
+      else
+        cliphist decode "$id" | wl-copy
+      fi
+      exit 0
+      ;;
+    "$RC_DELETE")
+      printf '%s\n' "$id" | cliphist delete # then loop: reopen with the entry gone
+      ;;
+    "$RC_WIPE")
+      answer=$(printf 'No\nYes\n' | fuzzel --dmenu --only-match --cache=/dev/null --lines=2 \
+        --width=44 --prompt="clip  " --placeholder="Clear the whole clipboard history?") || exit 0
+      [[ $answer == Yes ]] || exit 0
+      cliphist wipe
+      wl-copy --clear # the live clipboard would otherwise still hold the last copy
+      notify-send -a "$APP" -u low "Clipboard history" "Cleared"
+      exit 0
+      ;;
+    *)
+      exit 0 # Escape, or fuzzel lost focus
+      ;;
+  esac
+done

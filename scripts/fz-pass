@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# fz-pass — pick a Proton Pass login in fuzzel, then copy or type one field.
+#
+#   Return  copy password      Alt+1  copy username/email
+#   Alt+2   copy TOTP code     Alt+3  type password into the focused window
+#
+# Wraps the official CLI (AUR proton-pass-cli, binary `pass-cli`). Needs a
+# logged-in CLI session: run `pass-cli login` in a terminal first.
+#
+# Secret handling rules for anyone editing this file:
+#   - secrets live only in shell variables and pipes: no temp files, no
+#     here-strings/here-docs (bash may back those with a temp file), no argv
+#     (printf is a builtin, so it never shows in `ps`), no notifications;
+#   - never add `set -x`;
+#   - nothing is cached, not even titles;
+#   - do not export PROTON_PASS_* here: a key-provider setting that differs
+#     from the one used at login makes pass-cli wipe its session.
+set -euo pipefail
+
+readonly APP=fz-pass
+readonly CLEAR_AFTER=45      # seconds before a copied secret is cleared
+readonly TYPE_DELAY=0.4      # seconds: fuzzel closes, focus returns, Alt is released
+readonly NAMESPACE=fuzzel-pass   # own layer namespace, the fuzzel-pass rule in configs/hypr/layers.lua
+
+notify() { notify-send -a "$APP" -t 4000 -- "$1" "${2:-}"; }
+
+die() {
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send -a "$APP" -u critical -- "$1" "${2:-}"
+  fi
+  printf '%s: %s %s\n' "$APP" "$1" "${2:-}" >&2
+  exit 1
+}
+
+need() {
+  local cmd
+  for cmd in "$@"; do
+    command -v "$cmd" >/dev/null 2>&1 || die "Missing dependency" "$cmd is not installed"
+  done
+}
+
+# Called after a pass-cli failure. Exits with a notification when the session is
+# the cause; returns when `pass-cli info` works, i.e. the problem is elsewhere.
+session_problem() {
+  local err
+  if err=$(pass-cli info 2>&1 >/dev/null); then
+    return 0
+  fi
+  case "$err" in
+    # Verified in pass-cli 2.8.1 source (main.rs, features/keyring.rs).
+    *"authenticated client"* | *"Forcing logout"* | *"logged out"*)
+      die "Proton Pass: not logged in" "Run 'pass-cli login' in a terminal." ;;
+    # UNVERIFIED: wording of the error for a locked session.
+    *[Ll]ock*)
+      die "Proton Pass: session locked" "Run 'pass-cli session unlock' in a terminal." ;;
+    *)
+      die "Proton Pass CLI error" "${err%%$'\n'*}" ;;
+  esac
+}
+
+# Prints one line per active login item: title TAB vault TAB share_id TAB item_id.
+# `item list` JSON carries metadata only (id, share_id, title, item_type, ...):
+# no usernames, passwords or notes (pass-cli 2.8.1, commands/item/list.rs).
+list_logins() {
+  local vaults share vault
+  vaults=$(pass-cli vault list --output json 2>/dev/null) || return 1
+  # Control characters are replaced and empty names filled in, because `read`
+  # with a tab IFS collapses empty fields.
+  while IFS=$'\t' read -r share vault; do
+    pass-cli item list --share-id "$share" --filter-type login \
+      --filter-state active --output json 2>/dev/null |
+      jq -r --arg vault "$vault" '
+        def clean: gsub("[\\t\\n\\r]"; " ") | if . == "" then "(untitled)" else . end;
+        .items[] | [(.title | clean), $vault, .share_id, .id] | join("\t")' ||
+      return 1
+  done < <(printf '%s' "$vaults" | jq -r '
+        def clean: gsub("[\\t\\n\\r]"; " ") | if . == "" then "(unnamed)" else . end;
+        .vaults[] | [.share_id, (.name | clean)] | join("\t")')
+}
+
+# get_field SHARE_ID ITEM_ID FIELD — prints the raw field value. With --field,
+# pass-cli prints the bare value whatever the default output format is, and a
+# TOTP field prints the current code (commands/item/view.rs).
+get_field() {
+  pass-cli item view --share-id "$1" --item-id "$2" --field "$3" 2>/dev/null
+}
+
+# copy_value VALUE sensitive|plain
+copy_value() {
+  local value=$1 kind=$2 hash
+  if [[ $kind == plain ]]; then
+    printf '%s' "$value" | wl-copy
+    return
+  fi
+  # --sensitive advertises x-kde-passwordManagerHint so that clipboard managers
+  # can skip it (wl-clipboard 2.3.0, wl-copy(1)).
+  printf '%s' "$value" | wl-copy --sensitive
+  hash=$(printf '%s' "$value" | sha256sum)
+  # Detached so it outlives this script. Clears only if the clipboard still
+  # holds our value; only a hash is kept, and it travels in the environment.
+  # shellcheck disable=SC2016  # $1 and $FZ_PASS_HASH belong to the child shell
+  FZ_PASS_HASH=${hash%% *} setsid -f bash -c '
+    sleep "$1"
+    cur=$(wl-paste --no-newline 2>/dev/null | sha256sum)
+    [[ ${cur%% *} == "$FZ_PASS_HASH" ]] && wl-copy --clear' _ "$CLEAR_AFTER" \
+    >/dev/null 2>&1
+}
+
+# type_value VALUE — wtype reads the text from stdin, so it is not in argv.
+type_value() {
+  need wtype
+  sleep "$TYPE_DELAY"
+  printf '%s' "$1" | wtype -
+}
+
+main() {
+  need pass-cli fuzzel jq wl-copy wl-paste sha256sum setsid notify-send
+
+  local entries
+  if ! entries=$(list_logins); then
+    session_problem
+    die "Proton Pass" "Could not list items."
+  fi
+  [[ -n $entries ]] || die "Proton Pass" "No login items found."
+  entries=$(printf '%s\n' "$entries" | sort -f -t $'\t' -k1,1)
+
+  # fuzzel exits 0 on Return and 10, 11, 12 for custom-1..3 (Alt+1..3 by default,
+  # fuzzel.ini(5)). Anything else is treated as cancelled.
+  local sel rc=0
+  sel=$(printf '%s\n' "$entries" | fuzzel --dmenu --only-match \
+    --namespace="$NAMESPACE" --cache=/dev/null --width=58 --lines=10 \
+    --with-nth='{1}  ·  {2}' --prompt='pass  ' \
+    --placeholder='Enter pw · Alt+1 user · Alt+2 TOTP · Alt+3 type pw') || rc=$?
+
+  local field mode
+  case $rc in
+    0) field=password mode=copy ;;
+    10) field=username mode=copy ;;
+    11) field=totp mode=copy ;;
+    12) field=password mode=type ;;
+    *) exit 0 ;;
+  esac
+
+  local title vault share item
+  IFS=$'\t' read -r title vault share item < <(printf '%s\n' "$sel")
+  [[ -n ${share:-} && -n ${item:-} ]] || exit 0
+
+  local value=''
+  if ! value=$(get_field "$share" "$item" "$field"); then
+    # Proton Pass logins keep "email" and "username" as separate fields.
+    if [[ $field != username ]] || ! value=$(get_field "$share" "$item" email); then
+      session_problem
+      die "Proton Pass" "No $field stored for $title."
+    fi
+  fi
+  [[ -n $value ]] || die "Proton Pass" "No $field stored for $title."
+
+  case "$mode:$field" in
+    copy:username)
+      copy_value "$value" plain
+      notify "Copied username" "$title ($vault)"
+      ;;
+    copy:*)
+      copy_value "$value" sensitive
+      notify "Copied $field" "$title ($vault) · clears in ${CLEAR_AFTER}s"
+      ;;
+    type:*)
+      type_value "$value"
+      notify "Typed $field" "$title ($vault)"
+      ;;
+  esac
+}
+
+main "$@"

@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# fz-bluetooth — paired-device menu over bluetoothctl (left click on Waybar's Bluetooth
+# module). Enter on a device connects or disconnects it; the adapter can be switched.
+# Pairing a NEW device is left to blueman-manager (right click): passkey prompts need an
+# interactive agent, which a dmenu cannot provide reliably.
+set -euo pipefail
+
+APP=bluetooth # notify-send app name
+
+nid=""
+notify() { # [notify-send options] BODY. Replaces this run's previous notification; never fatal.
+	local -a opts=(-a "$APP" -p)
+	[[ -n $nid ]] && opts+=(-r "$nid")
+	nid=$(notify-send "${opts[@]}" "${@:1:$#-1}" "Bluetooth" "${!#}" 2>/dev/null) || true
+}
+die() {
+	notify -u critical "$1"
+	exit 1
+}
+esc() { # mako renders Pango markup, and a device name is somebody else's text
+	# Replacements are quoted variables: bash 5.2+ reads a bare & there as "the match".
+	local s=$1 amp='&amp;' lt='&lt;' gt='&gt;'
+	s=${s//&/"$amp"}
+	s=${s//</"$lt"}
+	printf '%s' "${s//>/"$gt"}"
+}
+
+for dep in bluetoothctl fuzzel; do
+	command -v "$dep" >/dev/null || die "missing dependency: $dep"
+done
+
+ICON_ON=$'\uf00c' # nf-fa-check, as in fz-wifi: the connected devices
+
+# Same placement and focus behaviour as fz-wifi.
+menu() {
+	fuzzel --dmenu --index --keyboard-focus=on-demand --cache=/dev/null \
+		--anchor=top-right --x-margin=8 --y-margin=8 --width=38 --lines=12 "$@"
+}
+# --timeout: without bluetoothd, bluetoothctl would wait for it forever.
+bt() { bluetoothctl --timeout 4 "$@"; }
+refresh_bar() { pkill -RTMIN+11 waybar 2>/dev/null || true; } # custom/bluetooth "signal": 11
+is_connected() { bt info "$1" 2>/dev/null | grep -q 'Connected: yes'; }
+
+main() {
+	local show idx mac name line
+	local -a rows=() actions=() macs=() names=()
+	local -A connected=()
+
+	show=$(bt show 2>/dev/null) || show=""
+	[[ $show == *Powered:* ]] || die "No Bluetooth adapter found (is bluetooth.service running?)"
+
+	if [[ $show == *"Powered: yes"* ]]; then
+		# Lines look like "Device AA:BB:CC:DD:EE:FF Name with spaces".
+		while read -r _ mac _; do
+			if [[ -n ${mac:-} ]]; then connected[$mac]=1; fi
+		done < <(bt devices Connected 2>/dev/null)
+		# Devices first, actions last: a stray Enter must not switch the adapter off
+		# under a Bluetooth keyboard.
+		while IFS= read -r line; do
+			[[ $line == Device\ * ]] || continue
+			line=${line#Device }
+			mac=${line%% *}
+			name=${line#* }
+			macs+=("$mac") names+=("$name")
+			if [[ -n ${connected[$mac]:-} ]]; then rows+=("$ICON_ON $name"); else rows+=("  $name"); fi
+		done < <(bt devices Paired 2>/dev/null)
+		rows+=("Pair a new device…") actions+=(pair)
+		rows+=("Turn Bluetooth off") actions+=(off)
+	else
+		rows+=("Turn Bluetooth on") actions+=(on)
+	fi
+
+	idx=$(printf '%s\n' "${rows[@]}" | menu --prompt="Bluetooth  ") || exit 0
+	[[ $idx =~ ^[0-9]+$ ]] || exit 0 # typed text that matches no row
+	((idx < ${#rows[@]})) || exit 0
+
+	if ((idx >= ${#macs[@]})); then
+		case ${actions[idx - ${#macs[@]}]} in
+			off) bt power off >/dev/null || die "Could not turn Bluetooth off" ;;
+			on)
+				rfkill unblock bluetooth 2>/dev/null || true
+				bt power on >/dev/null || die "Could not turn Bluetooth on"
+				;;
+			pair) exec blueman-manager ;;
+		esac
+		refresh_bar
+		exit 0
+	fi
+
+	mac=${macs[idx]}
+	name=$(esc "${names[idx]}")
+	if [[ -n ${connected[$mac]:-} ]]; then
+		bt disconnect "$mac" >/dev/null 2>&1 || true
+		if is_connected "$mac"; then
+			notify -u critical "Could not disconnect $name"
+		else
+			notify "Disconnected $name"
+		fi
+	else
+		notify -t 15000 "Connecting to $name…"
+		bluetoothctl --timeout 12 connect "$mac" >/dev/null 2>&1 || true
+		# bluetoothctl's exit status is not reliable across versions: ask bluez.
+		if is_connected "$mac"; then
+			notify "Connected to $name"
+		else
+			notify -u critical "Could not connect to $name"
+		fi
+	fi
+	refresh_bar
+}
+main "$@"

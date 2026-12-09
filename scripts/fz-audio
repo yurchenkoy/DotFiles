@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# fz-audio — pick the default output / input device (left click on Waybar's volume
+# module). Volume stays on scroll; per-app volumes live in pavucontrol (right click).
+# The device list comes from pw-dump as JSON, so names are never scraped from the tree
+# drawing that `wpctl status` prints.
+set -euo pipefail
+
+APP=audio # notify-send app name
+
+nid=""
+notify() { # [notify-send options] BODY. Replaces this run's previous notification; never fatal.
+	local -a opts=(-a "$APP" -p)
+	[[ -n $nid ]] && opts+=(-r "$nid")
+	nid=$(notify-send "${opts[@]}" "${@:1:$#-1}" "Audio" "${!#}" 2>/dev/null) || true
+}
+die() {
+	notify -u critical "$1"
+	exit 1
+}
+esc() { # mako renders Pango markup, and a device description is somebody else's text
+	# Replacements are quoted variables: bash 5.2+ reads a bare & there as "the match".
+	local s=$1 amp='&amp;' lt='&lt;' gt='&gt;'
+	s=${s//&/"$amp"}
+	s=${s//</"$lt"}
+	printf '%s' "${s//>/"$gt"}"
+}
+
+for dep in pw-dump wpctl jq fuzzel; do
+	command -v "$dep" >/dev/null || die "missing dependency: $dep"
+done
+
+ICON_ON=$'\uf00c' # nf-fa-check, as in fz-wifi: the default devices
+
+# Same placement and focus behaviour as fz-wifi; wider, device descriptions are long.
+menu() {
+	fuzzel --dmenu --index --keyboard-focus=on-demand --cache=/dev/null \
+		--anchor=top-right --x-margin=8 --y-margin=8 --width=60 --lines=12 "$@"
+}
+
+main() {
+	local dump list idx id kind mark desc label
+	local -a rows=() ids=() descs=()
+	dump=$(timeout 5 pw-dump 2>/dev/null) || die "pw-dump failed (is PipeWire running?)"
+
+	# One line per device: id, Out|In, 1 if default, description. Outputs first. The
+	# separator is U+001F: unlike a tab it cannot collapse an empty field.
+	list=$(jq -r '
+		[ .[] | select(.type == "PipeWire:Interface:Metadata" and .props["metadata.name"] == "default")
+		  | .metadata[]? | select(.key == "default.audio.sink" or .key == "default.audio.source")
+		  | .value.name ] as $defaults
+		| [ .[] | select(.type == "PipeWire:Interface:Node")
+		    | .info.props as $p
+		    | select($p["media.class"] == "Audio/Sink" or $p["media.class"] == "Audio/Source")
+		    | { id,
+		        kind: (if $p["media.class"] == "Audio/Sink" then "Out" else "In" end),
+		        default: (if ($defaults | index($p["node.name"])) then 1 else 0 end),
+		        desc: ($p["node.description"] // $p["node.nick"] // $p["node.name"] // "unnamed"
+		               | tostring | gsub("[\\x00-\\x1f]"; " ")) } ]
+		| sort_by(.kind == "In", (.desc | ascii_downcase))[]
+		| [ .id, .kind, .default, .desc ] | map(tostring) | join("\u001f")' <<<"$dump" 2>/dev/null) ||
+		die "Could not read the device list from pw-dump"
+
+	while IFS=$'\x1f' read -r id kind mark desc; do
+		[[ $id =~ ^[0-9]+$ ]] || continue
+		ids+=("$id") descs+=("$desc")
+		label="Output"
+		if [[ $kind == In ]]; then label="Input "; fi
+		if [[ $mark == 1 ]]; then rows+=("$ICON_ON $label  $desc"); else rows+=("  $label  $desc"); fi
+	done <<<"$list"
+
+	((${#rows[@]})) || die "No audio devices found"
+	idx=$(printf '%s\n' "${rows[@]}" | menu --prompt="Audio  ") || exit 0
+	[[ $idx =~ ^[0-9]+$ ]] || exit 0 # typed text that matches no row
+	((idx < ${#ids[@]})) || exit 0
+
+	desc=$(esc "${descs[idx]}")
+	wpctl set-default "${ids[idx]}" || die "Could not switch to $desc"
+	notify -t 2500 "Now using $desc"
+}
+main "$@"

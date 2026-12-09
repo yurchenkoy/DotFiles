@@ -1,7 +1,0 @@
-# macos/ghostty/config-os — macOS-only overrides (loaded after config-base).
-command = /bin/zsh
-macos-titlebar-style = tabs
-keybind = global:alt+space=new_window
-macos-titlebar-proxy-icon = hidden
-keybind = super+shift+w=unbind
-keybind = super+s=new_split:down

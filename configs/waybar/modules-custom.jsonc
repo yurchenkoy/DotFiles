@@ -1,0 +1,72 @@
+// Custom module definitions, merged into config.jsonc via "include".
+{
+    // ── screen recording indicator (scripts/screenrec) ── begin
+    "custom/recording": {
+        "exec": "~/.config/waybar/scripts/recording.sh",
+        "return-type": "json",
+        "interval": "once",
+        "signal": 9,
+        "hide-empty-text": true,
+        "tooltip": true,
+        "on-click": "~/.local/bin/screenrec"
+    },
+    // ── screen recording indicator ── end
+    "custom/gpu": {
+        "exec": "~/.config/waybar/scripts/gpu-temp.sh",
+        "return-type": "json",
+        "interval": 5,
+        "tooltip": true
+    },
+    "custom/bluetooth": {
+        "exec": "~/.config/waybar/scripts/bluetooth-devices.sh",
+        "return-type": "json",
+        "interval": 10,
+        "signal": 11,
+        "tooltip": true,
+        // Left: connect/disconnect paired devices. Right: blueman (pairing), toggled.
+        "on-click": "~/.local/bin/fz-bluetooth",
+        "on-click-right": "~/.config/waybar/scripts/popup-toggle.sh blueman-manager '' blueman-manager"
+    },
+    // Hidden while there is nothing to update. Click: upgrade in a terminal, then refresh.
+    "custom/updates": {
+        "exec": "~/.config/waybar/scripts/updates.sh",
+        "return-type": "json",
+        "interval": 3600,
+        "signal": 10,
+        "hide-empty-text": true,
+        "tooltip": true,
+        "on-click": "ghostty -e sh -c 'paru; pkill -RTMIN+10 waybar; printf \"\\nDone. Press Enter to close. \"; read -r _'"
+    },
+    // Hidden while wttr.in cannot be reached and the cache is older than three hours.
+    "custom/weather": {
+        "exec": "~/.config/waybar/scripts/weather.sh",
+        "return-type": "json",
+        "interval": 1800,
+        "hide-empty-text": true,
+        "tooltip": true
+    },
+    "custom/language": {
+        "exec": "~/.config/waybar/scripts/language.sh",
+        "interval": 2,
+        "signal": 7,
+        "tooltip": "Click to switch keyboard layout",
+        "on-click": "hyprctl switchxkblayout all next && pkill -RTMIN+7 waybar"
+    },
+    "custom/notifications": {
+        "exec": "~/.config/waybar/scripts/notifications.sh",
+        "return-type": "json",
+        "interval": 5,
+        "signal": 8,
+        "format": "{}",
+        "escape": false,
+        "tooltip": true,
+        "on-click": "makoctl restore && pkill -RTMIN+8 waybar",
+        "on-click-right": "makoctl mode -t do-not-disturb && pkill -RTMIN+8 waybar",
+        "on-click-middle": "makoctl dismiss -a && pkill -RTMIN+8 waybar"
+    },
+    "custom/power": {
+        "format": "⏻",
+        "tooltip": false,
+        "on-click": "wlogout -p layer-shell -b 2 -l $HOME/.config/wlogout/layout -C $HOME/.config/wlogout/style.css"
+    }
+}

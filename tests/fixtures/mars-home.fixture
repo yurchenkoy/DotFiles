@@ -1,0 +1,63 @@
+# The Arch desktop ("mars") as it stood on 2026-12-07, before the restructure:
+# every symlink into the repo found by
+#   find ~ -maxdepth 1 -type l; find ~/.config -maxdepth 2 -type l; find ~/.local/bin -maxdepth 1 -type l
+# with the repo path replaced by @REPO@, plus the real files that sat next to them and
+# the unrelated symlinks in the same directories.
+#
+# Format: kind|path|data   (see load_fixture in tests/lib.zsh)
+#
+# The link targets are OLD-layout paths (configs/common|linux/...). After the
+# restructure they no longer exist in the repo, so most of these links dangle.
+# The `rex` and `clangd` records were never deployed on this machine: no links here.
+
+# --- links into the repo (old layout) ---
+link|.zshrc|@REPO@/configs/common/zsh/zshrc
+link|.config/zsh/common.zsh|@REPO@/configs/common/zsh/common.zsh
+link|.config/zsh/os.zsh|@REPO@/configs/linux/zsh/os.zsh
+link|.config/ghostty/config|@REPO@/configs/common/ghostty/config
+link|.config/ghostty/config-base|@REPO@/configs/common/ghostty/config-base
+link|.config/ghostty/config-os|@REPO@/configs/linux/ghostty/config-os
+link|.config/git/config|@REPO@/configs/common/git/gitconfig
+link|.config/starship.toml|@REPO@/configs/common/starship/starship.toml
+link|.config/fsh/tokyodark.ini|@REPO@/configs/common/fsh/tokyodark.ini
+link|.config/nvim|@REPO@/configs/common/nvim
+link|.config/xremap/config.yml|@REPO@/configs/linux/xremap/config.yml
+link|.config/theme/tokyonight.conf|@REPO@/configs/linux/theme/tokyonight.conf
+link|.config/hypr|@REPO@/configs/linux/hypr
+link|.config/waybar|@REPO@/configs/linux/waybar
+link|.config/wlogout|@REPO@/configs/linux/wlogout
+link|.config/fuzzel/fuzzel.ini|@REPO@/configs/linux/fuzzel/fuzzel.ini
+link|.config/mako/config|@REPO@/configs/linux/mako/config
+link|.local/bin/deploy-datahub|@REPO@/scripts/deploy-datahub
+link|.local/bin/dotfiles-collect|@REPO@/scripts/dotfiles-collect
+link|.local/bin/dotfiles-distribute|@REPO@/scripts/dotfiles-distribute
+link|.local/bin/theme-apply|@REPO@/scripts/theme-apply
+link|.local/bin/wallpaper-init|@REPO@/scripts/wallpaper-init
+
+# --- generated files theme-apply left INSIDE the repo through the directory links.
+#     They are gitignored, so git does not move them: the old directories survive the
+#     restructure holding only these, and ~/.config/hypr still resolves (to a
+#     directory without hyprland.lua).
+file|repo:configs/linux/hypr/colors.lua|-- old generated palette
+file|repo:configs/linux/hypr/hyprlock-colors.conf|# old generated palette
+file|repo:configs/linux/waybar/colors.css|/* old generated palette */
+
+# --- real files next to the links: must survive untouched ---
+file|.config/fsh/current_theme.zsh|# fsh theme cache
+file|.config/fsh/current_theme.zsh.zwc|binary-ish cache
+file|.config/fsh/secondary_theme.zsh|# fsh secondary theme cache
+file|.config/fuzzel/colors.ini|[colors] generated, live only
+file|.config/mako/colors|background-color=#000000 generated, live only
+file|.gitconfig|[credential] per-machine
+file|.config/gh/hosts.yml|github.com: something private
+file|.local/bin/my-own-script|#!/bin/sh
+
+# --- unrelated symlinks in the same directories: must survive untouched ---
+link|.steampath|@HOME@/.steam/sdk32/steam
+link|.steampid|@HOME@/.steam/steam.pid
+link|.config/Proton Pass/SingletonCookie|15134394938997628807
+link|.config/Proton Pass/SingletonLock|host-54711
+link|.config/Proton Pass/SingletonSocket|/tmp/scoped_dir_gone/SingletonSocket
+link|.local/bin/claude|@HOME@/.local/share/claude/versions/2.1.337
+link|.local/bin/claude-agent-acp|../lib/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js
+file|.local/share/claude/versions/2.1.337|binary

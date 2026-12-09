@@ -1,0 +1,12 @@
+# ~/.zshrc — entrypoint, and the only zsh file that is deployed. ~/.zshrc is a symlink
+# to this file, so the fragments are read from next to the real file (%x is the file
+# being sourced, :A resolves the link) instead of being linked into ~/.config/zsh.
+# OS fragment first (sets plugin-path vars + early env), then the shared bulk which
+# consumes them.
+_zsh_dir="${${(%):-%x}:A:h}"
+case "$OSTYPE" in
+  darwin*) source "$_zsh_dir/os-macos.zsh" ;;
+  *)       source "$_zsh_dir/os-linux.zsh" ;;
+esac
+source "$_zsh_dir/common.zsh"
+unset _zsh_dir

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Generic stub: records the call instead of running the real program. The stub dir is first in
+# the nested instance's PATH, so this is what a bind's exec_cmd finds. The log is an assertion
+# target (expect_stub): "the bind tried to run X".
+name=$(basename "$0")
+echo "$name $*" >>"${RIG_OUT:?stub called outside the rig}/stub-calls.log"
+case $name in
+grim) # the screenshot binds read the file back (wl-copy < "$f"): leave one behind
+	for last in "$@"; do :; done
+	[ -n "${last:-}" ] && [ "${last#-}" = "$last" ] && : >"$last" ;;
+slurp) echo "10,10 100x100" ;;
+pidof) exit 1 ;; # "not running", so `pidof x || x` goes on to start x
+esac
+exit 0

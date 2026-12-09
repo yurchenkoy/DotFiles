@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# fz-emoji — emoji picker. Bound to Super+Ctrl+Space (the macOS chord).
+# Data is the tracked list next to this script (emoji.txt, "emoji<2 spaces>name" per
+# line; its header says how it was generated). fuzzel picks; the emoji is typed into
+# the focused window with wtype, so the clipboard and its history are left alone. If
+# wtype is not installed it is copied instead. No network access at any point.
+set -euo pipefail
+
+APP=emoji
+DATA="$(dirname "$(realpath "${BASH_SOURCE[0]}")")/emoji.txt"
+die() { notify-send -a "$APP" -u critical "Emoji picker" "$1"; exit 1; }
+command -v fuzzel >/dev/null || die "Missing dependency: fuzzel is not installed"
+[[ -r $DATA ]] || die "Emoji list not found: $DATA"
+
+# Header lines start with "# "; the keycap emoji "#️⃣" starts with a bare "#".
+# Own cache file: fuzzel then sorts the emoji used most to the top. It holds emoji
+# names and counts only.
+pick=$(grep -v '^# ' "$DATA" |
+  fuzzel --dmenu --only-match --prompt="emoji  " --placeholder="Search emoji" --width=40 --lines=10 \
+    --cache="${XDG_CACHE_HOME:-$HOME/.cache}/fuzzel-emoji") || exit 0
+
+emoji=${pick%%  *}
+[[ -n $emoji ]] || exit 0
+
+if command -v wtype >/dev/null; then
+  # wtype uploads its own keymap, so the active layout (us/no/ru) does not matter.
+  wtype -- "$emoji" || die "Could not type into the focused window."
+elif command -v wl-copy >/dev/null; then
+  printf '%s' "$emoji" | wl-copy
+  notify-send -a "$APP" -t 2000 "Emoji copied" "$emoji"
+else
+  die "Missing dependency: install wtype (types the emoji) or wl-clipboard (copies it)"
+fi

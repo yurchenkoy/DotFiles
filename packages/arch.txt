@@ -1,0 +1,62 @@
+# Arch packages from the official repos: what the configs in this repo need.
+# One package per line; `#` starts a comment. setup.sh installs whatever is missing
+# with `pacman -S --needed`. This is not the machine's full package set: drivers,
+# games and one-off tools stay out. AUR packages are in aur.txt.
+
+# --- shell and CLI ---
+zsh
+zsh-autosuggestions
+zsh-completions
+starship
+neovim
+eza
+fd
+fzf
+ripgrep
+zoxide
+tree
+git
+github-cli
+nodejs
+npm
+dotnet-sdk
+python                    # waybar scripts; venv helpers in zsh
+
+# --- terminal and fonts ---
+ghostty
+ttf-jetbrains-mono-nerd
+ttf-cascadia-code-nerd
+ttf-nerd-fonts-symbols    # full-size Waybar icons; the Mono variants squish glyphs
+
+# --- desktop (Hyprland) ---
+hyprland
+hyprland-guiutils
+hyprpolkitagent           # polkit agent started from hypr/autostart.lua
+hyprlock                  # lock screen: Caps+Escape, wlogout's Lock and Sleep buttons
+swaybg                    # wallpaper (scripts/wallpaper-init)
+fuzzel                    # launcher + dmenu front-end
+mako                      # notifications
+libnotify                 # notify-send
+grim
+slurp
+swappy                    # screenshots + annotate
+wl-clipboard              # screenshots to clipboard; nvim system clipboard
+cliphist                  # clipboard history (Caps+V, scripts/clip-menu)
+hyprpicker                # colour picker (Caps+Shift+P)
+tesseract                 # OCR region to clipboard (Super+Shift+2, scripts/ocr-region)
+tesseract-data-eng        # its English model; add tesseract-data-nor / -rus for more languages
+gpu-screen-recorder       # screen recording (Super+Shift+5, scripts/screenrec); pulls ffmpeg
+wtype                     # types the emoji (fz-emoji) and fz-pass's "type password"
+noto-fonts-emoji          # colour emoji font: without it emoji render as boxes
+# proton-vpn-cli          # only for scripts/fz-vpn; cannot run while the Proton VPN app is open (docs/desktop-notes.md)
+pavucontrol               # Waybar audio right click
+wireplumber               # wpctl; pulls in pipewire (pw-dump) for the audio menu
+bluez-utils               # bluetoothctl: Waybar Bluetooth module
+blueman                   # Waybar Bluetooth right click; pairing
+upower                    # Bluetooth battery in Waybar
+networkmanager            # nmcli: Waybar Wi-Fi menu
+nm-connection-editor      # Waybar network right click
+jq                        # Waybar scripts, the fz-* menus, scripts/screenrec
+pacman-contrib            # checkupdates: Waybar updates module
+greetd
+greetd-tuigreet           # login

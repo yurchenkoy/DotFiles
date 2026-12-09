@@ -1,5 +1,5 @@
 #!/usr/bin/env zsh
-# wallpaper-init [image] — start swaybg for the session, from hyprland.lua autostart.
+# wallpaper-init [image] — start swaybg for the session, from hypr/autostart.lua.
 # The image is untracked, so an empty slot is normal: falls back to a palette colour.
 # No `set -e` on purpose — a missing slot must never fail the session.
 set -uo pipefail

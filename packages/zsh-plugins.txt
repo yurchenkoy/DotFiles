@@ -1,0 +1,8 @@
+# zsh plugins that Arch only has in the AUR as unpinned -git builds. setup.sh checks
+# each one out at exactly this commit under ~/.local/share/zsh/plugins/<name> (Linux
+# only; on macOS all four plugins are Homebrew formulae in the Brewfile).
+# To update one: put the new commit here and re-run ./setup.sh.
+#
+# name                      repository                                                  commit
+fzf-tab                     https://github.com/Aloxaf/fzf-tab                           24105b15714bfec37989ed5c5b6e60f572253019
+fast-syntax-highlighting    https://github.com/zdharma-continuum/fast-syntax-highlighting  4672ad5dd9ad68a7effc1476d65afb7c584ce2b3

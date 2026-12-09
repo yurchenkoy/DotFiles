@@ -1,0 +1,59 @@
+#!/usr/bin/env zsh
+# tests/run — the repo's tests. One command; exit 0 only if every case passes.
+#
+#   tests/run                 all cases
+#   tests/run migrate check   only cases whose name contains one of the words
+#
+# Every deploy case runs setup.sh / dotfiles-* against a fake $HOME and a copy of the repo
+# inside a sandbox, with package managers stubbed and the network unreachable (see
+# tests/lib.zsh). The real $HOME and the real working tree are never written to.
+# tests/waybar/ covers the Waybar click menus and module scripts the same way: fake
+# $HOME, and every system tool (nmcli, bluetoothctl, wpctl, fuzzel, curl, …) is a stub
+# (see tests/lib-waybar.zsh).
+# tests/tools/ covers the desktop-tool scripts in scripts/ (lock-suspend, clip-menu,
+# screenrec, fz-pass, …): one script per case, every desktop program a stub
+# (see tests/lib-tools.zsh).
+#
+# Sandbox root: $DOTFILES_TEST_SANDBOX if set (case directories are left there to look
+# at), otherwise a fresh `mktemp -d` that is deleted when everything passed.
+set -u
+TESTS="${0:A:h}"; REPO="${TESTS:h}"
+
+if [[ -n "${DOTFILES_TEST_SANDBOX:-}" ]]; then
+  mkdir -p "$DOTFILES_TEST_SANDBOX" || exit 2
+  SANDBOX="${DOTFILES_TEST_SANDBOX:A}"; KEEP=1
+else
+  SANDBOX="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-tests.XXXXXX")" || exit 2
+  SANDBOX="${SANDBOX:A}"; KEEP=0
+fi
+[[ "$SANDBOX" == "${HOME:A}" || "$SANDBOX" == / ]] && { print -u2 "tests/run: refusing to use $SANDBOX as the sandbox"; exit 2; }
+
+print -r -- "repo:    $REPO"
+print -r -- "sandbox: $SANDBOX"
+print ""
+
+pass=0; failed=()
+for file in "$TESTS"/deploy/*.zsh(N) "$TESTS"/waybar/*.zsh(N) "$TESTS"/tools/*.zsh(N); do
+  name="${file:t:r}"; [[ "${file:h:t}" == deploy ]] || name="${file:h:t}-$name"
+  if (( $# )); then
+    hit=0; for w in "$@"; do [[ "$name" == *"$w"* ]] && hit=1; done
+    (( hit )) || continue
+  fi
+  # One subshell per case: a failed assertion exits it, and nothing leaks between cases.
+  # (`fail` exits 1. Reaching the end of the file is a pass, whatever the status of
+  # its last command; a file that does not even parse is caught first.)
+  out="$( { zsh -n "$file" || exit 1; CASE="$name"; source "$TESTS/lib.zsh"; source "$file"; exit 0; } 2>&1 )"
+  if (( $? == 0 )); then print -r -- "ok    $name"; pass=$(( pass + 1 ))
+  else print -r -- "FAIL  $name"; print -r -- "$out"; failed+=("$name"); fi
+done
+
+print ""
+if (( ${#failed[@]} )); then
+  print -r -- "$pass passed, ${#failed[@]} FAILED: ${failed[*]}"
+  print -r -- "sandbox kept for inspection: $SANDBOX"
+  exit 1
+fi
+(( pass )) || { print -r -- "no test cases ran"; exit 1; }
+print -r -- "$pass passed, 0 failed"
+(( KEEP )) || rm -rf "$SANDBOX"
+exit 0

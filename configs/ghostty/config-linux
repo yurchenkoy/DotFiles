@@ -1,0 +1,6 @@
+# ghostty/config-linux — Linux-only overrides. Deployed as `config-os`, which `config`
+# includes; an included file is applied after the file that includes it.
+command = /usr/bin/zsh
+clipboard-read = allow
+keybind = ctrl+shift+r=reload_config
+keybind = ctrl+shift+w=close_surface

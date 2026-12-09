@@ -1,0 +1,8 @@
+# ghostty/config-macos — macOS-only overrides. Deployed as `config-os`, which `config`
+# includes; an included file is applied after the file that includes it.
+command = /bin/zsh
+macos-titlebar-style = tabs
+keybind = global:alt+space=new_window
+macos-titlebar-proxy-icon = hidden
+keybind = super+shift+w=unbind
+keybind = super+s=new_split:down

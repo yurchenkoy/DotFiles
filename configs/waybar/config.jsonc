@@ -1,0 +1,100 @@
+// -*- mode: jsonc -*-
+{
+    "include": ["~/.config/waybar/modules-custom.jsonc"],
+    "layer": "top",
+    "position": "top",
+    "height": 30,
+    "spacing": 6,
+
+    "modules-left": ["hyprland/workspaces", "mpris"],
+    "modules-center": ["clock", "custom/weather"],
+    "modules-right": [
+        "custom/recording",
+        "tray",
+        "custom/updates",
+        "wireplumber",
+        "custom/bluetooth",
+        "network",
+        "group/hardware",
+        "custom/language",
+        "custom/notifications",
+        "custom/power"
+    ],
+
+    // Waybar 0.15.0 speaks the legacy Hyprland dispatcher syntax, which the Lua config
+    // manager rejects, so BOTH click and scroll are no-ops here. Fixed upstream in
+    // IPC::dispatch but unreleased; keyboard binds (Caps+1..9) are the working path.
+    "hyprland/workspaces": {
+        "disable-scroll": false,
+        "all-outputs": false,
+        "format": "{name}"
+    },
+    "hyprland/window": {
+        "max-length": 60,
+        "separate-outputs": true
+    },
+    "clock": {
+        "format": "{:%a %d %b  %H:%M}",
+        "tooltip-format": "<tt>{calendar}</tt>",
+        "calendar": {
+            "mode": "month",
+            "on-scroll": 1,
+            "format": {
+                "today": "<span color='#7aa2f7'><b>{}</b></span>",
+                "days": "<span color='#c0caf5'>{}</span>",
+                "weekdays": "<span color='#bb9af7'>{}</span>"
+            }
+        },
+        "actions": { "on-scroll-up": "shift_up", "on-scroll-down": "shift_down" }
+    },
+    "tray": { "spacing": 10 },
+    "wireplumber": {
+        "format": "{icon} {volume}%",
+        "format-muted": "",
+        "format-icons": ["", "", ""],
+        // Left: pick the output/input device. Right: the full mixer, toggled.
+        "on-click": "~/.local/bin/fz-audio",
+        "on-click-right": "~/.config/waybar/scripts/popup-toggle.sh org.pulseaudio.pavucontrol '' pavucontrol",
+        "on-scroll-up": "wpctl set-volume @DEFAULT_AUDIO_SINK@ 2%+",
+        "on-scroll-down": "wpctl set-volume @DEFAULT_AUDIO_SINK@ 2%-",
+        "max-volume": 150
+    },
+    "network": {
+        "format-wifi": " {essid}",
+        "format-ethernet": " {ifname}",
+        "format-disconnected": "",
+        "tooltip-format-wifi": "{ipaddr}/{cidr}  ({signalStrength}%)",
+        "tooltip-format-ethernet": "{ipaddr}/{cidr}",
+        "tooltip-format-disconnected": "Disconnected",
+        // Left: join/leave Wi-Fi. Right: the connection editor (profiles), toggled.
+        "on-click": "~/.local/bin/fz-wifi",
+        "on-click-right": "~/.config/waybar/scripts/popup-toggle.sh nm-connection-editor '^Network Connections$' nm-connection-editor"
+    },
+    "memory": { "format": " {percentage}%", "tooltip-format": "{used:0.1f}G / {total:0.1f}G" },
+
+    // Glyphs below are \uXXXX escapes on purpose: a literal private-use glyph can be
+    // stripped by a tool without anyone noticing (see scripts/notifications.sh).
+
+    // Follows the most recently active player (playerctld). Empty, so hidden, without
+    // one. Clicks are the module defaults: left play/pause, middle previous, right next.
+    "mpris": {
+        "format": "{status_icon} {dynamic}",
+        "format-stopped": "",
+        "status-icons": { "playing": "\uf04b", "paused": "\uf04c" },
+        "dynamic-order": ["title", "artist"],
+        "dynamic-len": 40,
+        "title-len": 30,
+        "tooltip-format": "{player}: {title}\n{artist} - {album}\n{position} / {length}"
+    },
+    "cpu": {
+        "interval": 5,
+        "format": "\uf4bc {usage}%",
+        "states": { "warn": 70, "crit": 90 }
+    },
+    // Drawer: cpu is always visible; memory and gpu slide out to its left on hover.
+    "group/hardware": {
+        "orientation": "inherit",
+        "drawer": { "transition-duration": 250, "transition-left-to-right": false },
+        "modules": ["cpu", "memory", "custom/gpu"]
+    }
+}

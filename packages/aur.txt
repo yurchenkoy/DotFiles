@@ -1,0 +1,8 @@
+# AUR packages. One per line; `#` starts a comment. setup.sh installs whatever is
+# missing with `paru -S --needed` (paru itself is the one manual bootstrap step).
+
+waybar-git                # not extra/waybar: this desktop runs the git build (see docs/desktop-notes.md)
+wlogout                   # power menu grid
+xremap-hypr-bin           # Mac keybindings; path resolved at runtime in hypr/autostart.lua
+proton-pass-bin           # SSH agent for git commit signing
+proton-pass-cli           # `pass-cli` for scripts/fz-pass (Caps+P). NOT the AUR package named pass-cli: unrelated project

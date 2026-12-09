@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+# fz-wifi — Wi-Fi picker: nmcli behind a fuzzel menu (left click on Waybar's network module).
+# Join or leave a network, rescan, switch the radio. Profiles, static IPs and enterprise
+# (802.1X) networks belong to nm-connection-editor (right click).
+#
+# Rows are picked by index (fuzzel --index), so an SSID is never parsed back out of a
+# display row: colons, spaces, emoji and backslashes in names are safe.
+set -euo pipefail
+
+APP=network # notify-send app name
+
+nid=""
+notify() { # [notify-send options] BODY. Replaces this run's previous notification; never fatal.
+	local -a opts=(-a "$APP" -p)
+	[[ -n $nid ]] && opts+=(-r "$nid")
+	nid=$(notify-send "${opts[@]}" "${@:1:$#-1}" "Wi-Fi" "${!#}" 2>/dev/null) || true
+}
+die() {
+	notify -u critical "$1"
+	exit 1
+}
+esc() { # mako renders Pango markup, and an SSID is somebody else's text
+	# Replacements are quoted variables: bash 5.2+ reads a bare & there as "the match".
+	local s=$1 amp='&amp;' lt='&lt;' gt='&gt;'
+	s=${s//&/"$amp"}
+	s=${s//</"$lt"}
+	printf '%s' "${s//>/"$gt"}"
+}
+
+for dep in nmcli fuzzel; do
+	command -v "$dep" >/dev/null || die "missing dependency: $dep"
+done
+
+# Top-right, under the bar. on-demand focus: a click anywhere else dismisses the menu
+# (the launcher itself stays exclusive; the flag is per invocation). No cache file:
+# network names stay out of ~/.cache.
+menu() {
+	fuzzel --dmenu --index --keyboard-focus=on-demand --cache=/dev/null \
+		--anchor=top-right --x-margin=8 --y-margin=8 --width=38 --lines=12 "$@"
+}
+# Exclusive focus on purpose: a stray click must not drop a half-typed password.
+ask_password() { # $1 = SSID. Prints the password; non-zero if cancelled.
+	fuzzel --dmenu --prompt-only="Password for $1: " --password --cache=/dev/null \
+		--anchor=top-right --x-margin=8 --y-margin=8 --width=38 --placeholder=
+}
+
+wifi_dev() { nmcli -t -f DEVICE,TYPE device status | awk -F: '$2 == "wifi" && !n++ { print $1 }'; }
+
+declare -a order=()
+declare -A best=() sec=() used=()
+scan() { # $1 = yes|no (yes forces a rescan and blocks for a few seconds)
+	order=() best=() sec=() used=()
+	local inuse signal security ssid
+	# No -r on purpose: nmcli's terse mode escapes ":" and "\" with a backslash, and a
+	# plain `read` undoes exactly that. SSID is the last field, so everything left on the
+	# line belongs to it; IFS has no whitespace, so leading and trailing spaces survive.
+	# shellcheck disable=SC2162
+	while IFS=: read inuse signal security _ ssid; do
+		[[ -n $ssid ]] || continue # hidden network
+		[[ $signal =~ ^[0-9]+$ ]] || continue
+		# Never name these arrays inside (( )): bash would evaluate the SSID in the
+		# subscript as an expression, and SSIDs are chosen by strangers.
+		if [[ -z ${best[$ssid]+x} ]]; then
+			order+=("$ssid")
+			best[$ssid]=-1
+		fi
+		if [[ $signal -gt ${best[$ssid]} ]]; then
+			best[$ssid]=$signal
+			sec[$ssid]=$security
+		fi
+		if [[ $inuse == '*' ]]; then used[$ssid]=1; fi
+	done < <(nmcli -t -e yes -f IN-USE,SIGNAL,SECURITY,BSSID,SSID device wifi list --rescan "$1" 2>/dev/null)
+}
+
+# Row icons, from the Nerd Font fuzzel is set to (fuzzel.ini) and in the style of the bar's
+# own. Written as codepoints so no tool can strip the glyphs. One cell each in the Mono font.
+ICON_ON=$'\uf00c'   # nf-fa-check: the network in use
+ICON_LOCK=$'\uf023' # nf-fa-lock: needs a password
+bars() { # signal 0-100 -> one of four Wi-Fi strength icons
+	if (($1 >= 75)); then
+		printf '\U000f0928' # nf-md-wifi_strength_4
+	elif (($1 >= 50)); then
+		printf '\U000f0925' # nf-md-wifi_strength_3
+	elif (($1 >= 25)); then
+		printf '\U000f0922' # nf-md-wifi_strength_2
+	else
+		printf '\U000f091f' # nf-md-wifi_strength_1
+	fi
+}
+
+profiles() { nmcli -t -f UUID connection show 2>/dev/null || true; }
+# A failed attempt can leave a half-made profile behind. Delete exactly the profiles
+# that appeared during this run, so a wrong password is not remembered and nothing
+# that existed before is touched.
+forget_new() { # $1 = profile UUIDs from before the attempt
+	local uuid
+	while IFS= read -r uuid; do
+		[[ -n $uuid ]] || continue
+		grep -Fxq -- "$uuid" <<<"$1" || nmcli connection delete uuid "$uuid" >/dev/null 2>&1 || true
+	done < <(profiles)
+}
+
+connect() { # $1 = SSID
+	local ssid=$1 security=${sec[$1]:-} before out pw name
+	name=$(esc "$ssid")
+	before=$(profiles)
+
+	notify -t 20000 "Connecting to $name…"
+	# First without a password: enough for saved profiles and for open networks.
+	if out=$(nmcli -w 20 device wifi connect "$ssid" 2>&1); then
+		notify "Connected to $name"
+		return 0
+	fi
+	forget_new "$before"
+	if [[ $security == *802.1X* ]]; then
+		notify "$name is an enterprise (802.1X) network. Set it up in the connection editor."
+		exec nm-connection-editor
+	fi
+	if [[ $out != *[Ss]ecrets* && $out != *[Pp]assword* ]]; then
+		notify -u critical "Could not connect to $name: $(esc "${out##*: }")"
+		return 1
+	fi
+
+	pw=$(ask_password "$ssid") || pw=""
+	if [[ -z $pw ]]; then
+		notify -t 1500 "Cancelled"
+		return 0
+	fi
+	# Known limit: `nmcli device wifi connect` takes the password as an argument only, so
+	# it is visible in the process list to this user's other processes while the call
+	# runs. NetworkManager then stores it root-only. Nothing here writes it anywhere.
+	if out=$(nmcli -w 30 device wifi connect "$ssid" password "$pw" 2>&1); then
+		notify "Connected to $name"
+	else
+		forget_new "$before"
+		notify -u critical "Could not connect to $name (wrong password?)"
+		return 1
+	fi
+}
+
+main() {
+	local rescan=no dev radio current idx s mark lock
+	local -a rows actions ssids
+	dev=$(wifi_dev) || die "NetworkManager is not answering"
+	[[ -n $dev ]] || die "No Wi-Fi device found"
+
+	while :; do
+		radio=$(nmcli radio wifi) || die "NetworkManager is not answering" # enabled | disabled
+		rows=() actions=() ssids=()
+		if [[ $radio == enabled ]]; then
+			if [[ $rescan == yes ]]; then notify -t 4000 "Scanning…"; fi
+			scan "$rescan"
+			rescan=no
+			current=""
+			# Networks first, actions last: a stray Enter must not switch the radio off.
+			for s in "${order[@]}"; do
+				mark=" "
+				if [[ -n ${used[$s]:-} ]]; then
+					mark=$ICON_ON
+					current=$s
+				fi
+				lock=" "
+				if [[ -n ${sec[$s]:-} && ${sec[$s]} != "--" ]]; then lock=$ICON_LOCK; fi
+				rows+=("$mark $(bars "${best[$s]}") $lock  $s")
+				ssids+=("$s")
+			done
+			if [[ -n $current ]]; then rows+=("Disconnect from $current") actions+=(disconnect); fi
+			rows+=("Rescan") actions+=(rescan)
+			rows+=("Turn Wi-Fi off") actions+=(off)
+		else
+			rows+=("Turn Wi-Fi on") actions+=(on)
+		fi
+
+		idx=$(printf '%s\n' "${rows[@]}" | menu --prompt="Wi-Fi  ") || exit 0
+		[[ $idx =~ ^[0-9]+$ ]] || exit 0 # typed text that matches no row
+		((idx < ${#rows[@]})) || exit 0
+		if ((idx < ${#ssids[@]})); then
+			s=${ssids[idx]}
+			if [[ -n ${used[$s]:-} ]]; then exit 0; fi # already connected
+			connect "$s" || exit 1
+			exit 0
+		fi
+		case ${actions[idx - ${#ssids[@]}]} in
+			rescan) rescan=yes ;;
+			off)
+				nmcli radio wifi off || die "Could not turn Wi-Fi off"
+				exit 0
+				;;
+			on)
+				nmcli radio wifi on || die "Could not turn Wi-Fi on"
+				sleep 2 # the device needs a moment before a scan returns anything
+				rescan=yes
+				;;
+			disconnect)
+				nmcli device disconnect "$dev" >/dev/null || die "Could not disconnect"
+				exit 0
+				;;
+		esac
+	done
+}
+main "$@"

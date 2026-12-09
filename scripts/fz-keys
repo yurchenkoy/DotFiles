@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# fz-keys — keybind cheat-sheet. Bound to Caps+Shift+/ ("?").
+# Reads the LIVE bind table (hyprctl binds -j), so it shows what the compositor has:
+# binds made in loops and functions, whichever file they are in. The text is the bind's
+# own description, hl.bind(keys, action, { desc = "…" }); a bind without one is listed
+# with its dispatcher name in brackets. Binds that differ only in a digit key (workspaces
+# 1 to 9) share one row, at the place of the first.
+#   fz-keys          show in fuzzel; type to search, Return and Esc both just close
+#   fz-keys --list   print the rows
+# Rows keep the order of the config, which is grouped by topic.
+set -euo pipefail
+
+APP=keys
+die() { notify-send -a "$APP" -u critical "Keybindings" "$1"; exit 1; }
+for dep in hyprctl jq; do
+  command -v "$dep" >/dev/null || die "Missing dependency: $dep is not installed"
+done
+
+binds=$(hyprctl binds -j 2>/dev/null) && [[ $binds == \[* ]] ||
+  die "Hyprland is not answering (hyprctl binds failed)"
+
+# Modifier bits as Hyprland reports them. Caps Lock is Hyper (Mod3, kb_options caps:hyper).
+# Key names are XKB keysym names as written in the config; under us(mac-iso) `grave` is
+# the key left of Z.
+rows=$(jq -r '
+  def mods: . as $m
+    | [ [32, "Caps"], [64, "Super"], [4, "Ctrl"], [8, "Alt"], [1, "Shift"],
+        [2, "CapsLock"], [16, "Mod2"], [128, "Mod5"] ]
+    | map(select(($m / .[0] | floor) % 2 == 1) | .[1]);
+  def keyname:
+    { "slash": "/", "comma": ",", "period": ".", "minus": "-", "equal": "=", "grave": "`",
+      "bracketleft": "[", "bracketright": "]", "semicolon": ";", "apostrophe": "\u0027",
+      "backslash": "\\", "escape": "Esc", "return": "Return", "space": "Space", "tab": "Tab",
+      "backspace": "Backspace", "delete": "Del" }[ascii_downcase]
+    // (if length == 1 then ascii_upcase else . end);
+  def chord($key): (.mods + [$key] | join("+")) as $c
+    | if .submap == "" then $c else "\(.submap): \($c)" end;
+
+  [ .[] | {
+      mods: (.modmask | mods), modmask, submap,
+      key: (if .key != "" then .key else "code:\(.keycode)" end),
+      text: (if .has_description and .description != "" then .description
+             else "(" + (.dispatcher | sub("^HL\\.Dispatcher\\("; "") | sub("\\)$"; "")) + ")" end) }
+    # for a digit key: the text with that digit cut out, to recognise "the same bind, next digit"
+    | .stem = (if (.key | test("^[0-9]$")) then (.key as $k | .text | gsub("\\b\($k)\\b"; "\u0001")) else null end) ]
+  | reduce .[] as $b ([];
+      ( if $b.stem == null then null
+        else first(range(0; length) as $i | select(.[$i].stem == $b.stem and .[$i].modmask == $b.modmask
+               and .[$i].submap == $b.submap and (.[$i].last | tonumber) + 1 == ($b.key | tonumber)) | $i) // null
+        end ) as $i
+      | if $i != null then .[$i].last = $b.key else . + [ $b + { first: $b.key, last: $b.key } ] end)
+  | map(if .first != .last
+        then "\(.first)…\(.last)" as $range | { chord: chord($range), text: (.stem | gsub("\u0001"; $range)) }
+        else { chord: chord(.key | keyname), text } end)
+  | (map(.chord | length) | max // 0) as $w
+  | .[] | .chord + (" " * ($w - (.chord | length) + 3)) + .text' <<<"$binds") ||
+  die "Could not read the bind table"
+[[ -n $rows ]] || die "The bind table is empty"
+
+if [[ ${1:-} == --list ]]; then
+  printf '%s\n' "$rows"
+  exit 0
+fi
+
+command -v fuzzel >/dev/null || die "Missing dependency: fuzzel is not installed"
+# As wide as the longest row; nothing is cached and the choice is thrown away.
+width=$(awk '{ n = length($0); if (n > w) w = n } END { print w + 2 }' <<<"$rows")
+printf '%s\n' "$rows" |
+  fuzzel --dmenu --no-sort --cache=/dev/null --prompt="keys  " --placeholder="Search keybindings" \
+    --width="$width" --lines=15 >/dev/null || true
