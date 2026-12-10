@@ -75,3 +75,22 @@ rex.bind("cmd+shift+m", "pane.move_to_tab")
 -- Zoom (fullscreen) the focused pane: cmd+shift+f instead of cmd+shift+enter
 rex.unbind("cmd+shift+enter")
 rex.bind("cmd+shift+f", "pane.zoom")
+
+-- Claude <-> its conversation view, from Claude's pane, its draft or the view: the
+-- view takes Claude's place while Claude keeps running out of sight
+-- (configs/nvim/bin/claude-draft --toggle; the Neovim side is lua/claude_draft/).
+-- Through a login shell, for the PATH that has nvim and rex.
+rex.action({
+  name = "claude_view",
+  title = "Claude: Toggle Conversation View",
+  args = { block = "string?", script = "string?" },
+  run = function(ctx, args)
+    local block = (args and args.block) or ctx.block_id
+    if not block then return "no block" end
+    local script = (args and args.script) or "$HOME/.config/nvim/bin/claude-draft"
+    local r, err = rex.exec({ "zsh", "-lc", script .. ' --toggle "$1"', "zsh", block })
+    if not r then return err end
+    return r.ok and "ok" or ("claude-draft: " .. r.stderr)
+  end,
+})
+rex.bind("cmd+shift+r", "claude_view")

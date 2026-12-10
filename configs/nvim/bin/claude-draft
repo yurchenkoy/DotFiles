@@ -1,26 +1,45 @@
 #!/bin/sh
-# Claude Code's editor ($VISUAL and $EDITOR) for plain `claude` in a Rex pane.
+# Claude Code's editor ($VISUAL and $EDITOR) for plain `claude` in a Rex pane, and the
+# toggle between Claude and a view of its conversation.
 #
-# Ctrl+G in Claude runs this on a file holding the text of the prompt box. The text
-# moves to a Neovim draft in a Rex pane beside Claude's (one draft per Claude pane,
-# reused while it is open), the file is emptied and this returns at once: Claude's
-# box is empty and Claude stays usable. Ctrl+G in the draft pastes the text back into
-# the box (lua/claude_draft/init.lua).
+#   claude-draft FILE          (Claude's Ctrl+G) The text of the prompt box, which
+#                              Claude hands over in FILE, moves to a Neovim draft in a
+#                              Rex pane beside Claude's (one Neovim per Claude pane,
+#                              reused while it is open); FILE is emptied and this
+#                              returns at once, so Claude's box is empty and Claude
+#                              stays usable. Ctrl+G in the draft pastes the text back.
+#   claude-draft --toggle [BLOCK]
+#                              (A Rex key, configs/rex/init.lua) BLOCK is Claude's
+#                              pane or its Neovim: the conversation view takes
+#                              Claude's place, or Claude comes back.
 #
-# Anything else (/memory on a CLAUDE.md, a run outside Rex) gets plain Neovim, which
-# Claude waits for as with any editor.
+# The Neovim side is lua/claude_draft/. Anything else this is run on as an editor
+# (/memory on a CLAUDE.md, a run outside Rex) gets plain Neovim, which Claude waits
+# for as with any editor.
 
-file=$1
-case $(basename -- "$file") in
-  claude-prompt-*.md) ;;
-  *) exec nvim "$@" ;;
-esac
-if [ $# -ne 1 ] || [ -z "$REX_BLOCK" ] || ! command -v rex >/dev/null 2>&1; then
-  exec nvim "$@"
+mode=edit
+if [ "$1" = --toggle ]; then
+  mode=toggle
+  pane=${2:-$REX_BLOCK}
+  if [ -z "$pane" ] || ! command -v rex >/dev/null 2>&1; then exit 1; fi
+else
+  file=$1
+  case $(basename -- "$file") in
+    claude-prompt-*.md) ;;
+    *) exec nvim "$@" ;;
+  esac
+  if [ $# -ne 1 ] || [ -z "$REX_BLOCK" ] || ! command -v rex >/dev/null 2>&1; then
+    exec nvim "$@"
+  fi
+  pane=$REX_BLOCK
 fi
 
-pane=$REX_BLOCK
-id=${pane#block:}
+fail() { # set-up failed: an editor falls back to plain Neovim
+  [ $mode = edit ] && exec nvim "$file"
+  echo "claude-draft: $1" >&2
+  exit 1
+}
+
 # configs/nvim of the checkout this script is in, so a worktree tries its own Lua.
 here=$(cd "$(dirname -- "$0")/.." && pwd -P)
 # Sockets: a short path (macOS allows about 104 bytes, $TMPDIR is long).
@@ -30,26 +49,60 @@ mkdir -m 700 "$run" 2>/dev/null
 # (Only a folder of this user's own: anyone can create names in /tmp.)
 # shellcheck disable=SC2012 # (a fixed name, no odd characters)
 if ! mkdir -p "$state" || ! [ -d "$run" ] || [ "$(ls -ldn "$run" | awk '{print $3}')" != "$(id -u)" ]; then
-  exec nvim "$@"
+  fail "no folder for the draft"
 fi
+
+talk() { # an expression evaluated in the Neovim at socket $1
+  nvim --headless --server "$1" --remote-expr "$2" </dev/null 2>/dev/null
+}
+
+# A Claude moved aside for its view, whose Neovim went without bringing it back
+# (its pane closed from Rex, say), comes back beside the pane the toggle was pressed
+# in; that is all this toggle does then.
+if [ $mode = toggle ]; then
+  back=
+  for rec in "$run"/*.detached; do
+    [ -f "$rec" ] || continue
+    lost=$(basename -- "$rec" .detached)
+    [ -S "$run/$lost.sock" ] && [ "$(talk "$run/$lost.sock" 1)" = 1 ] && continue
+    if rex block inspect "block:$lost" >/dev/null 2>&1; then
+      rex api call -s "$pane" session.move_block \
+        "{\"session_id\":\"$(cat -- "$rec")\",\"block_id\":\"block:$lost\",\"anchor_block_id\":\"$pane\"}" \
+        >/dev/null 2>&1 || continue
+      rex focus "block:$lost" >/dev/null 2>&1
+      back=1
+    fi
+    rm -f -- "$rec"
+  done
+  [ -n "$back" ] && exit 0
+fi
+
+# The toggle pressed in Claude's Neovim: its Claude pane is on record there.
+if [ $mode = toggle ] && [ -f "$run/${pane#block:}.pane" ]; then
+  pane=$(cat -- "$run/${pane#block:}.pane")
+fi
+id=${pane#block:}
 sock=$run/$id.sock
 draft=$state/$id.md
 
-# The box text waits in an inbox file of its own (several Ctrl+G in a row never
-# overwrite each other) until the draft takes it in; the box is emptied only once
-# it is there.
-inbox=$run/$id.in.$(date +%s).$$
-cp -- "$file" "$inbox" || exec nvim "$@"
-give_back() {
-  cat -- "$inbox" > "$file"
-  rm -f -- "$inbox"
-  exit 0
-}
-
-ask() { # an expression evaluated in the draft's Neovim
-  nvim --headless --server "$sock" --remote-expr "$1" </dev/null 2>/dev/null
-}
+ask() { talk "$sock" "$1"; } # an expression evaluated in the draft's Neovim
 alive() { [ -S "$sock" ] && [ "$(ask 1)" = 1 ]; }
+
+if [ $mode = edit ]; then
+  # The box text waits in an inbox file of its own (several Ctrl+G in a row never
+  # overwrite each other) until the draft takes it in; the box is emptied only once
+  # it is there.
+  inbox=$run/$id.in.$(date +%s).$$
+  cp -- "$file" "$inbox" || exec nvim "$file"
+fi
+give_back() {
+  if [ $mode = edit ]; then
+    cat -- "$inbox" > "$file"
+    rm -f -- "$inbox"
+    exit 0
+  fi
+  exit 1
+}
 
 # A draft that is still starting (a second Ctrl+G straight after the first) gets a
 # moment to open its socket.
@@ -62,19 +115,35 @@ if [ -n "$since" ] && [ $(($(date +%s) - since)) -lt 5 ]; then
 fi
 
 if alive; then
-  [ "$(ask "luaeval('ClaudeDraft.take()')")" = ok ] || give_back
-  : > "$file"
+  if [ $mode = edit ]; then
+    [ "$(ask "luaeval('ClaudeDraft.take()')")" = ok ] || give_back
+    : > "$file"
+  else
+    ask "luaeval('ClaudeDraft.toggle()')" >/dev/null
+  fi
   exit 0
 fi
 rm -f -- "$sock"
+
+# The toggle opens a view only beside a Claude.
+if [ $mode = toggle ]; then
+  rex block call -b "$pane" program_status 2>/dev/null | grep -q '"claude-code"' || fail "no Claude in $pane"
+  # Where Claude works, for the Neovim to start in (the Rex server's own folder otherwise).
+  cwd=$(rex block call -b "$pane" process 2>/dev/null | sed -n 's/.*"foreground":{[^}]*"cwd":"\([^"]*\)".*/\1/p')
+  [ -d "$cwd" ] || cwd=$HOME
+else
+  cwd=$PWD
+fi
 
 # Beside Claude: right when its pane is wide, below when it is narrow.
 cols=$(rex block call -b "$pane" size 2>/dev/null | sed -n 's/.*"columns":\([0-9]*\).*/\1/p')
 if [ "${cols:-0}" -ge "${CLAUDE_DRAFT_WIDE:-160}" ]; then dir=right; else dir=below; fi
 
 touch -- "$starting"
-rex split -b "$pane" --split "$dir" --cwd "$PWD" --label draft -- \
+rex split -b "$pane" --split "$dir" --cwd "$cwd" --label draft -- \
   env CLAUDE_DRAFT_PANE="$pane" CLAUDE_DRAFT_RUN="$run" CLAUDE_DRAFT_LUA="$here/lua/claude_draft/init.lua" \
+  CLAUDE_DRAFT_START="$mode" \
   nvim -n --listen "$sock" -c 'lua dofile(vim.env.CLAUDE_DRAFT_LUA).start()' -- "$draft" \
   >/dev/null 2>&1 || { rm -f -- "$starting"; give_back; }
-: > "$file"
+[ $mode = edit ] && : > "$file"
+exit 0
