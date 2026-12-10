@@ -40,7 +40,12 @@ function M.save()
   if not (M.buf and api.nvim_buf_is_valid(M.buf)) then
     return
   end
-  vim.fn.writefile(empty() and {} or lines(), M.file)
+  -- (An empty draft is no file at all: nothing is left behind per pane.)
+  if empty() then
+    os.remove(M.file)
+  else
+    vim.fn.writefile(lines(), M.file)
+  end
   vim.bo[M.buf].modified = false
 end
 
