@@ -1,0 +1,80 @@
+#!/bin/sh
+# Claude Code's editor ($VISUAL and $EDITOR) for plain `claude` in a Rex pane.
+#
+# Ctrl+G in Claude runs this on a file holding the text of the prompt box. The text
+# moves to a Neovim draft in a Rex pane beside Claude's (one draft per Claude pane,
+# reused while it is open), the file is emptied and this returns at once: Claude's
+# box is empty and Claude stays usable. Ctrl+G in the draft pastes the text back into
+# the box (lua/claude_draft/init.lua).
+#
+# Anything else (/memory on a CLAUDE.md, a run outside Rex) gets plain Neovim, which
+# Claude waits for as with any editor.
+
+file=$1
+case $(basename -- "$file") in
+  claude-prompt-*.md) ;;
+  *) exec nvim "$@" ;;
+esac
+if [ $# -ne 1 ] || [ -z "$REX_BLOCK" ] || ! command -v rex >/dev/null 2>&1; then
+  exec nvim "$@"
+fi
+
+pane=$REX_BLOCK
+id=${pane#block:}
+# configs/nvim of the checkout this script is in, so a worktree tries its own Lua.
+here=$(cd "$(dirname -- "$0")/.." && pwd -P)
+# Sockets: a short path (macOS allows about 104 bytes, $TMPDIR is long).
+run=/tmp/claude-draft-$(id -u)
+state=${XDG_STATE_HOME:-$HOME/.local/state}/claude-draft
+mkdir -m 700 "$run" 2>/dev/null
+# (Only a folder of this user's own: anyone can create names in /tmp.)
+# shellcheck disable=SC2012 # (a fixed name, no odd characters)
+if ! mkdir -p "$state" || ! [ -d "$run" ] || [ "$(ls -ldn "$run" | awk '{print $3}')" != "$(id -u)" ]; then
+  exec nvim "$@"
+fi
+sock=$run/$id.sock
+draft=$state/$id.md
+
+# The box text waits in an inbox file of its own (several Ctrl+G in a row never
+# overwrite each other) until the draft takes it in; the box is emptied only once
+# it is there.
+inbox=$run/$id.in.$(date +%s).$$
+cp -- "$file" "$inbox" || exec nvim "$@"
+give_back() {
+  cat -- "$inbox" > "$file"
+  rm -f -- "$inbox"
+  exit 0
+}
+
+ask() { # an expression evaluated in the draft's Neovim
+  nvim --headless --server "$sock" --remote-expr "$1" </dev/null 2>/dev/null
+}
+alive() { [ -S "$sock" ] && [ "$(ask 1)" = 1 ]; }
+
+# A draft that is still starting (a second Ctrl+G straight after the first) gets a
+# moment to open its socket.
+starting=$run/$id.starting
+mtime() { stat -c %Y -- "$1" 2>/dev/null || stat -f %m -- "$1" 2>/dev/null; }
+since=$(mtime "$starting")
+if [ -n "$since" ] && [ $(($(date +%s) - since)) -lt 5 ]; then
+  i=0
+  while [ $i -lt 30 ] && ! alive; do sleep 0.1; i=$((i + 1)); done
+fi
+
+if alive; then
+  [ "$(ask "luaeval('ClaudeDraft.take()')")" = ok ] || give_back
+  : > "$file"
+  exit 0
+fi
+rm -f -- "$sock"
+
+# Beside Claude: right when its pane is wide, below when it is narrow.
+cols=$(rex block call -b "$pane" size 2>/dev/null | sed -n 's/.*"columns":\([0-9]*\).*/\1/p')
+if [ "${cols:-0}" -ge "${CLAUDE_DRAFT_WIDE:-160}" ]; then dir=right; else dir=below; fi
+
+touch -- "$starting"
+rex split -b "$pane" --split "$dir" --cwd "$PWD" --label draft -- \
+  env CLAUDE_DRAFT_PANE="$pane" CLAUDE_DRAFT_RUN="$run" CLAUDE_DRAFT_LUA="$here/lua/claude_draft/init.lua" \
+  nvim -n --listen "$sock" -c 'lua dofile(vim.env.CLAUDE_DRAFT_LUA).start()' -- "$draft" \
+  >/dev/null 2>&1 || { rm -f -- "$starting"; give_back; }
+: > "$file"
