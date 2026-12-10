@@ -1,0 +1,43 @@
+import type { Register } from 'claude-code'
+
+import { parseBlocks } from './markdown'
+import type { Block } from './markdown'
+import { blocks, codeBlock } from './render'
+
+// Claude's replies drawn as the owner's Neovim draws markdown (render-markdown.nvim
+// with the tokyo-dark-plus theme), in the terminal. Other surfaces keep their own
+// drawing, and so does anything this mod fails on: a hook that throws falls back
+// to Claude Code's.
+
+// The reply's gutter: Claude Code draws its bullet and the text two columns in.
+const GUTTER = 2
+
+// Parsed replies by their text, so a redraw (a scroll, a resize) does not parse
+// again. Small and reset when full: a module variable starts over on a reload.
+const parsed = new Map<string, Block[]>()
+function parse(text: string): Block[] {
+  let found = parsed.get(text)
+  if (found === undefined) {
+    if (parsed.size > 200) parsed.clear()
+    found = parseBlocks(text)
+    parsed.set(text, found)
+  }
+  return found
+}
+
+export const register: Register = on => {
+  on('ui.render', { component: 'AssistantMessage' }, ($, e, next) => {
+    if (e.surface !== 'terminal' || e.props.isSummary) return next(e)
+    const t = $.ui.resolve(e)
+    const width = Math.max(10, (e.viewport?.columns ?? 80) - GUTTER)
+    return blocks({ t, width }, parse(e.props.text))
+  })
+
+  // A fence in the reply while it streams (the finished reply is drawn above).
+  on('ui.render', { component: 'CodeBlock' }, ($, e, next) => {
+    if (e.surface !== 'terminal' || !e.props.isClosed) return next(e)
+    const t = $.ui.resolve(e)
+    const width = Math.max(10, (e.viewport?.columns ?? 80) - GUTTER)
+    return codeBlock({ t, width }, e.props.language, e.props.source)
+  })
+}
