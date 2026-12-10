@@ -1,0 +1,12 @@
+{
+  "name": "dotfiles",
+  "owner": { "name": "Yuriy Y." },
+  "description": "Claude Code plugins kept in the dotfiles, installed from this folder so they run from it",
+  "plugins": [
+    {
+      "name": "markdown-style",
+      "source": "./markdown-style",
+      "description": "Draws Claude's replies like render-markdown.nvim in the owner's Neovim"
+    }
+  ]
+}
