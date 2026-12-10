@@ -138,3 +138,36 @@ describe('the drawing', () => {
     }
   })
 })
+
+describe('the gutter and your prompts', () => {
+  test('a reply opens with Claude Code’s bullet and the text two columns in', async $ => {
+    const first = await $.ui.mount({ ...message('Hi'), surface: 'terminal' })
+    expect(await first.find({ type: 'Text', text: /^⏺$/u })).toBeDefined()
+    await first.unmount()
+    const later = await $.ui.mount({
+      ...message('Hi'),
+      props: { text: 'Hi', isFirstOfReply: false },
+      surface: 'terminal',
+    })
+    expect(await later.find({ type: 'Text', text: /^⏺$/u })).toBeUndefined()
+    await later.unmount()
+  })
+
+  test('your own prompt is drawn on cvim’s tint, other rows as Claude Code draws them', async $ => {
+    const row = (kind: 'composer' | 'task-notification') =>
+      ({
+        plugin: PLUGIN,
+        component: 'UserMessage',
+        surface: 'terminal',
+        props: { text: 'fix it', origin: { kind }, isExpanded: false },
+      }) as const
+    const own = await $.ui.mount(row('composer'))
+    const bars = await own.findAll({ type: 'Box', text: 'fix it' })
+    expect(bars.some(b => b.props.backgroundColor === palette.prompt)).toBe(true)
+    await own.unmount()
+    const other = await $.ui.mount(row('task-notification'))
+    const plain = await other.findAll({ type: 'Box', text: 'fix it' })
+    expect(plain.some(b => b.props.backgroundColor === palette.prompt)).toBe(false)
+    await other.unmount()
+  })
+})
