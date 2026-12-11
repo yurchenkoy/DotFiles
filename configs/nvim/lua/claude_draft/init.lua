@@ -1,24 +1,23 @@
--- Claude's Neovim: one per plain `claude` in a Rex pane, opened by bin/claude-draft
--- beside Claude's pane. It holds two things:
+-- Claude's Neovim: one per plain `claude` in a Rex pane, opened by bin/claude-draft.
+-- Two states:
 --
---   * The draft: a markdown file per Claude pane (~/.local/state/claude-draft/), saved
---     as it changes. Ctrl+G here (or :wq, :x, ZZ) pastes it into Claude's prompt box
---     (Enter stays yours), focuses Claude and closes this Neovim; with nothing in it,
---     it just closes. :q keeps it for the next Ctrl+G in that Claude, :q! (ZQ) throws
---     it away, :w only saves. A draft lives as long as its Claude: when Claude quits,
---     this Neovim closes with the text on the clipboard, and bin/claude-draft removes
---     kept drafts of Claudes that have quit (<pane>.claude holds Claude's process ID).
---   * The view (view.lua): Claude's conversation, read-only and following, drawn as
---     the reader draws it. On the toggle (Ctrl+Shift+G, a Rex key; or Space v here) Claude's pane
---     leaves its window and keeps running; this pane takes its place, the view where
---     Claude was and the draft where it was. The toggle again puts Claude back.
+--   * prompt: this Neovim is a pane beside Claude holding the prompt.
+--   * view:   this Neovim has Claude's place, holding the conversation (view.lua) and
+--             the prompt; Claude's pane runs out of sight (detached) until it is back.
+--
+-- ⌘G (Rex) is about the prompt, ⌘⇧G about the view; Ctrl+G is Claude's own key and
+-- does what ⌘G does. The prompt's text lives in the prompt buffer while this Neovim
+-- runs; closing the prompt on purpose puts it into Claude's prompt box, :q! and the
+-- like throw it away, and so does closing this pane from Rex. :w sends the prompt as
+-- a message (paste and Enter) and keeps the prompt open. When Claude quits, this
+-- Neovim closes with the text on the clipboard.
 --
 -- Loaded with dofile() by bin/claude-draft, not from the runtimepath, so a worktree
 -- runs its own copy; ClaudeDraft is the global the script calls through the socket.
 
 local api = vim.api
 
-local M = { mode = "native" } -- "view" while the view has Claude's place
+local M = { mode = "prompt" } -- "view" while the view has Claude's place
 
 local function notify(msg, level)
   vim.notify(msg, level or vim.log.levels.INFO, { title = "Claude" })
@@ -46,144 +45,44 @@ local function session_call(method, args)
   return ok and value or {}
 end
 
+-- The prompt ------------------------------------------------------------------------
+
 local function lines()
   return api.nvim_buf_get_lines(M.buf, 0, -1, false)
 end
 
+local function text()
+  return (table.concat(lines(), "\n"):gsub("%s+$", ""))
+end
+
 local function empty()
-  local l = lines()
-  return #l == 1 and l[1] == ""
+  return text():match("^%s*$") ~= nil
 end
 
--- A window of this tab showing buf.
----@return integer?
-local function win_of(buf)
-  for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
-    if api.nvim_win_get_buf(win) == buf then
-      return win
-    end
-  end
-end
-
--- The draft file follows the buffer, written directly: :write would run the
--- formatters (prettier would reflow the text) and the write hooks.
-function M.save()
-  if not (M.buf and api.nvim_buf_is_valid(M.buf)) then
-    return
-  end
-  -- (An empty draft is no file at all: nothing is left behind per pane.)
-  if empty() then
-    os.remove(M.file)
-    os.remove(M.owner)
-    M.owned = false
-  else
-    vim.fn.writefile(lines(), M.file)
-    -- Whose draft it is, for bin/claude-draft to remove it once that Claude has quit.
-    if M.claude_pid and not M.owned then
-      vim.fn.writefile({ tostring(M.claude_pid) }, M.owner)
-      M.owned = true
-    end
-  end
+local function clear()
+  api.nvim_buf_set_lines(M.buf, 0, -1, false, {})
   vim.bo[M.buf].modified = false
 end
 
--- Close this Neovim, and with it its pane. Not over a changed file of the person's
--- (one opened from the view with gf, say): that stays, and says why.
-local function quit()
-  M.save()
-  if not pcall(vim.cmd, "qall") then
-    notify("A changed file is still open here: write it or :qall! to close", vim.log.levels.WARN)
-  end
+-- The windows of this tab showing buf.
+---@return integer[]
+local function wins_of(buf)
+  return vim.tbl_filter(function(win)
+    return api.nvim_win_get_buf(win) == buf
+  end, api.nvim_tabpage_list_wins(0))
 end
 
--- A window showing the draft, made beside the view (on the side away from where
--- Claude was) when the view has the screen.
----@return integer
-local function show_draft()
-  local win = win_of(M.buf)
-  if win then
-    return win
-  end
-  local view = M.V and M.V.buf and win_of(M.V.buf)
-  if view and M.mode == "view" then
-    api.nvim_set_current_win(view)
-    local split = M.place.dir == "vertical" and "split" or "vsplit"
-    vim.cmd((M.place.side == "before" and "belowright " or "aboveleft ") .. split)
-    api.nvim_win_set_buf(0, M.buf)
-    M.resize()
-  else
-    api.nvim_win_set_buf(0, M.buf)
-  end
-  return api.nvim_get_current_win()
+local function win_of(buf)
+  return buf and wins_of(buf)[1]
 end
 
--- Go to the draft, the cursor at its end.
----@param insert? boolean start typing on a new line
-function M.focus_draft(insert)
-  local win = show_draft()
-  api.nvim_set_current_win(win)
-  if insert and not empty() then
-    -- A line of its own to type on, after an empty one: right under a quote it would
-    -- be read as part of the quote.
-    local l = lines()
-    local keep = #l
-    while keep > 0 and l[keep]:match("^%s*$") do
-      keep = keep - 1
-    end
-    api.nvim_buf_set_lines(M.buf, keep, -1, false, { "", "" })
-  end
-  local last = api.nvim_buf_line_count(M.buf)
-  api.nvim_win_set_cursor(win, { last, 0 })
-  vim.cmd(insert and "startinsert!" or "normal! $")
+local function view_buf()
+  return M.V and M.V.view and api.nvim_buf_is_valid(M.V.view.buf) and M.V.buf or nil
 end
 
--- Add lines at the draft's end, after an empty line.
----@param new string[]
-function M.append(new)
-  if empty() then
-    api.nvim_buf_set_lines(M.buf, 0, -1, false, new)
-  else
-    api.nvim_buf_set_lines(M.buf, -1, -1, false, vim.list_extend({ "" }, new))
-  end
-  M.save()
-end
-
--- Take in the text of Claude's box that bin/claude-draft left in the inbox, after
--- what the draft already holds, and bring the draft to the front.
----@return "ok"
-function M.take()
-  local id = M.pane:gsub("^block:", "")
-  local files = vim.fn.glob(M.run .. "/" .. id .. ".in.*", false, true)
-  table.sort(files)
-  for _, path in ipairs(files) do
-    local new = vim.fn.readfile(path)
-    while #new > 0 and new[#new]:match("^%s*$") do
-      table.remove(new)
-    end
-    if #new > 0 then
-      M.append(new)
-    end
-    os.remove(path)
-  end
-  -- A prompt with images stayed in Claude (bin/claude-draft): say why.
-  local images = M.run .. "/" .. id .. ".images"
-  if vim.uv.fs_stat(images) then
-    os.remove(images)
-    vim.schedule(function()
-      notify(
-        "Images stay in Claude:\nso does that prompt.\nAn image path on a line\nof its own here becomes\nan image in Claude."
-      )
-    end)
-  end
-  M.focus_draft()
-  if M.self then
-    rex({ "focus", M.self })
-  end
-  return "ok"
-end
-
--- What Claude is doing, as it reports it to Rex: "idle", "working", "blocked" (a
--- question or a permission is waiting), or nil when the pane holds no Claude.
+-- What Claude is doing, as it reports it to Rex: "idle", "working", "done",
+-- "blocked" (a question or a permission is waiting), or nil when the pane holds no
+-- Claude.
 ---@return string? state, string? err
 function M.claude_state()
   local r = rex({ "block", "call", "-b", M.pane, "program_status" })
@@ -198,6 +97,170 @@ function M.claude_state()
   end
   return nil, "Claude no longer runs in its pane"
 end
+
+-- Put text on the system clipboard, waiting until it is there (this Neovim may be
+-- about to close, which could cut off the clipboard provider's own job).
+local function to_clipboard(s)
+  for _, cmd in ipairs({ { "pbcopy" }, { "wl-copy" }, { "xclip", "-selection", "clipboard" } }) do
+    if vim.fn.executable(cmd[1]) == 1 then
+      return vim.system(cmd, { stdin = s }):wait()
+    end
+  end
+  vim.fn.setreg("+", s)
+end
+
+-- Paste s into Claude's prompt box, and with submit press Enter after it. Refused
+-- while Claude asks a question (the paste would land in the question).
+---@return boolean ok, string? why "gone" or "asking"
+local function paste(s, submit)
+  local state, err = M.claude_state()
+  if err then
+    return false, "gone"
+  elseif state == "blocked" then
+    return false, "asking"
+  end
+  -- A paste ends with an escape sequence, so none can be part of it.
+  local r = rex({ "send", "-b", M.pane }, "\27[200~" .. s:gsub("\27", "") .. "\27[201~")
+  if r.code ~= 0 then
+    notify("Could not paste into Claude: " .. vim.trim(r.stderr or ""), vim.log.levels.ERROR)
+    return false
+  end
+  if submit then
+    -- Enter a moment later: Claude takes a long paste in as one piece first.
+    vim.wait(150)
+    rex({ "send-key", "-b", M.pane, "enter" })
+  end
+  return true
+end
+
+local ASKING = "Claude is asking a question: answer it first; the prompt keeps your text"
+
+-- The prompt's text into Claude's box (with Claude gone: the clipboard).
+---@return boolean ok false when it stayed in the prompt
+local function put_back()
+  if empty() then
+    clear()
+    return true
+  end
+  local ok, why = paste(text(), false)
+  if not ok and why == "gone" then
+    to_clipboard(text())
+    notify("Claude no longer runs: the prompt is on the clipboard", vim.log.levels.WARN)
+    ok = true
+  elseif not ok and why == "asking" then
+    notify(ASKING, vim.log.levels.WARN)
+  end
+  if ok then
+    clear()
+  end
+  return ok
+end
+
+-- :w and the like: send the prompt as a message; the prompt stays, empty.
+---@return boolean ok
+function M.send()
+  if empty() then
+    notify("The prompt is empty", vim.log.levels.WARN)
+    return false
+  end
+  local ok, why = paste(text(), true)
+  if not ok then
+    if why == "asking" then
+      notify(ASKING, vim.log.levels.WARN)
+    elseif why == "gone" then
+      notify("Claude no longer runs in its pane", vim.log.levels.ERROR)
+    end
+    return false
+  end
+  clear()
+  if M.mode == "view" and M.V then
+    M.V.sent() -- the view follows the conversation's end again
+  end
+  return true
+end
+
+-- Close this Neovim, and with it its pane, having done what leaving needs already.
+-- Not over a changed file of the person's: that stays, and says why.
+---@param force? boolean
+local function quit(force)
+  M.leaving = true
+  if not pcall(vim.cmd, force and "qall!" or "qall") then
+    M.leaving = false
+    notify("A changed file is still open here: write it, or :qa! to close", vim.log.levels.WARN)
+    return false
+  end
+  return true
+end
+
+-- The prompt buffer: what it does on :w, :q and the rest is set up in start().
+
+-- A window showing the prompt. In the view, made beside the view (on the side away
+-- from where Claude was); otherwise this window shows it.
+---@return integer
+local function show_prompt()
+  local win = win_of(M.buf)
+  if win then
+    return win
+  end
+  local view = win_of(view_buf())
+  if view and M.mode == "view" then
+    api.nvim_set_current_win(view)
+    local split = M.place.dir == "vertical" and "split" or "vsplit"
+    vim.cmd((M.place.side == "before" and "belowright " or "aboveleft ") .. split)
+    api.nvim_win_set_buf(0, M.buf)
+    M.resize()
+  else
+    api.nvim_win_set_buf(0, M.buf)
+  end
+  return api.nvim_get_current_win()
+end
+
+-- Go to the prompt, the cursor at its end.
+---@param insert? boolean start typing on a new line
+function M.focus_prompt(insert)
+  local win = show_prompt()
+  api.nvim_set_current_win(win)
+  if insert and not empty() then
+    -- A line of its own to type on, after an empty one: right under a quote it would
+    -- be read as part of the quote.
+    local l = lines()
+    local keep = #l
+    while keep > 0 and l[keep]:match("^%s*$") do
+      keep = keep - 1
+    end
+    api.nvim_buf_set_lines(M.buf, keep, -1, false, { "", "" })
+  end
+  api.nvim_win_set_cursor(win, { api.nvim_buf_line_count(M.buf), 0 })
+  if insert or empty() then
+    vim.cmd("startinsert!")
+  else
+    vim.cmd("normal! $")
+  end
+end
+
+-- Add lines at the prompt's end, after an empty line.
+---@param new string[]
+function M.append(new)
+  if empty() then
+    api.nvim_buf_set_lines(M.buf, 0, -1, false, new)
+  else
+    api.nvim_buf_set_lines(M.buf, -1, -1, false, vim.list_extend({ "" }, new))
+  end
+  vim.bo[M.buf].modified = false
+end
+
+-- Hide the prompt's windows; its text stays in the buffer.
+local function hide_prompt()
+  for _, win in ipairs(wins_of(M.buf)) do
+    if #api.nvim_tabpage_list_wins(0) > 1 then
+      api.nvim_win_close(win, true)
+    elseif view_buf() then
+      api.nvim_win_set_buf(win, view_buf())
+    end
+  end
+end
+
+-- Layout ----------------------------------------------------------------------------
 
 -- Where Claude's pane is beside this one: the split that holds just the two of them
 -- (as bin/claude-draft made it), or Claude on the left at half the room.
@@ -229,6 +292,7 @@ local function place_of_claude()
       if s then
         place.dir, place.ratio = s.direction, s.ratio
         place.side = leaf(s.before) == M.pane and "before" or "after"
+        M.tab_label = win.label -- (for a tab of Claude's own, should this one close)
         -- The other blocks of the window, for bring_back when this pane is gone.
         M.neighbours = {}
         local function others(node)
@@ -286,12 +350,11 @@ local function stand_of_self()
   end
 end
 
--- While the view has Claude's place and the draft is beside it: the view gets the
+-- While the view has Claude's place and the prompt is beside it: the view gets the
 -- share of the room Claude had.
 function M.resize()
-  local view = M.V and M.V.buf and win_of(M.V.buf)
-  local draft = win_of(M.buf)
-  if M.mode ~= "view" or not (view and draft) then
+  local view, prompt = win_of(view_buf()), win_of(M.buf)
+  if M.mode ~= "view" or not (view and prompt) then
     return
   end
   local share = M.place.side == "before" and M.place.ratio or 1 - M.place.ratio
@@ -302,7 +365,37 @@ function M.resize()
   end
 end
 
--- The view takes Claude's place; Claude keeps running out of sight.
+-- The view, loaded the first time it is asked for.
+function M.viewer()
+  if not M.V then
+    M.V = dofile(M.dir .. "/view.lua")(M)
+  end
+  return M.V
+end
+
+-- The view on screen (made again if it was deleted): beside the prompt on Claude's
+-- side, or in this window.
+local function show_view()
+  local V = M.viewer()
+  local vbuf = V.buffer()
+  local win = win_of(vbuf)
+  if not win then
+    local prompt = win_of(M.buf)
+    if prompt then
+      api.nvim_set_current_win(prompt)
+      local split = M.place.dir == "vertical" and "split" or "vsplit"
+      vim.cmd((M.place.side == "before" and "aboveleft " or "belowright ") .. split)
+    end
+    api.nvim_win_set_buf(0, vbuf)
+    win = api.nvim_get_current_win()
+    M.resize()
+  end
+  api.nvim_set_current_win(win)
+  V.shown()
+end
+
+-- The view takes Claude's place, with the prompt beside it; Claude keeps running out
+-- of sight.
 function M.to_view()
   if M.mode == "view" then
     return
@@ -312,43 +405,28 @@ function M.to_view()
     notify("Rex does not answer; Claude stays", vim.log.levels.ERROR)
     return
   end
-  local V = M.viewer()
-  local vbuf = V.buffer()
-  local draft = win_of(M.buf)
-  if draft and not empty() then
-    api.nvim_set_current_win(draft)
-    local split = M.place.dir == "vertical" and "split" or "vsplit"
-    vim.cmd((M.place.side == "before" and "aboveleft " or "belowright ") .. split)
-  end
-  api.nvim_win_set_buf(0, vbuf)
   local _, err = session_call("session.detach_block", { block_id = M.pane })
   if err then
     notify("Could not move Claude aside: " .. err, vim.log.levels.ERROR)
-    if win_of(M.buf) then
-      api.nvim_win_close(0, true)
-    else
-      api.nvim_win_set_buf(0, M.buf)
-    end
     return
   end
-  -- On record until Claude is back: the toggle key brings it back from anywhere if
-  -- this Neovim goes without doing so (bin/claude-draft).
+  -- On record until Claude is back: ⌘⇧G brings it back from anywhere if this Neovim
+  -- goes without doing so (bin/claude-draft).
   vim.fn.writefile({ M.session }, M.detached)
-  M.stand = stand_of_self()
   M.mode = "view"
+  M.stand = stand_of_self()
+  show_prompt()
+  show_view()
+  M.focus_prompt()
   rex({ "focus", M.self })
   -- This pane grows into Claude's room a moment later.
   vim.defer_fn(M.resize, 150)
-  V.shown()
 end
 
--- Claude back in its place. The view leaves the screen; with no draft left, so does
--- this Neovim, and Claude has the room it had before the draft opened.
---
--- Beside this pane, where Claude was. When this pane is already gone (closed from
--- Rex while the view was up), beside a block that was in its window then; when it
--- was alone there, in a tab of its own (a new window needs a block of its own, so a
--- stand-in is made and closed again).
+-- Claude back in its place, beside this pane, where Claude was. When this pane is
+-- already gone (closed from Rex while the view was up), beside a block that was in
+-- its window then; when it was alone there, in a tab of its own (a new window needs
+-- a block of its own, so a stand-in is made and closed again).
 ---@return boolean
 local function bring_back()
   local function move(anchor, p)
@@ -362,7 +440,6 @@ local function bring_back()
     )
   end
   local ok = move(M.self)
-  -- This pane gone: Claude takes its place beside the block next to it.
   if not ok and M.stand then
     ok = move(M.stand.anchor, M.stand)
   end
@@ -374,7 +451,7 @@ local function bring_back()
   end
   if not ok then
     local made = session_call("session.new_window", {
-      window_label = "Claude",
+      window_label = M.tab_label or "Claude",
       layout = { block = { flavor = "com.superlogical.terminal.shell" } },
     })
     local stand_in = made and made.block_ids and made.block_ids[1]
@@ -384,129 +461,185 @@ local function bring_back()
     end
   end
   if not ok then
-    notify("Could not bring Claude back: press the toggle key in any pane to try again", vim.log.levels.ERROR)
+    notify("Could not bring Claude back: press ⌘⇧G in any pane to try again", vim.log.levels.ERROR)
     return false
   end
   os.remove(M.detached)
-  M.mode = "native"
+  M.mode = "prompt"
+  if M.V then
+    M.V.report(nil) -- Claude shows its own state again
+  end
   rex({ "focus", M.pane })
   return true
 end
 M.bring_back = bring_back
 
----@return boolean
-function M.to_native()
-  if M.mode ~= "view" then
-    return true
-  end
-  if not bring_back() then
-    return false
-  end
-  local view = M.V and M.V.buf and win_of(M.V.buf)
-  if empty() then
-    quit()
-  elseif view then
-    if #api.nvim_tabpage_list_wins(0) > 1 then
-      api.nvim_win_close(view, true)
-    else
-      api.nvim_win_set_buf(view, M.buf)
+-- Changed files of the person's, open in this Neovim.
+local function changed_files()
+  local names = {}
+  for _, buf in ipairs(api.nvim_list_bufs()) do
+    if buf ~= M.buf and buf ~= view_buf() and vim.bo[buf].modified and vim.bo[buf].buftype == "" then
+      names[#names + 1] = vim.fn.fnamemodify(api.nvim_buf_get_name(buf), ":t")
     end
   end
-  return true
+  return names
 end
 
----@return "ok"
-function M.toggle()
-  if M.mode == "view" then
-    M.to_native()
-  else
-    M.to_view()
+-- Back to native: Claude in its place, the prompt's text into its box (or thrown
+-- away), and this Neovim closes. While Claude asks a question the text cannot go:
+-- Claude comes back and this Neovim stays beside it as the prompt pane.
+---@param how "keep"|"discard"
+---@param force? boolean over changed files too
+function M.to_native(how, force)
+  if M.mode ~= "view" then
+    return
   end
-  return "ok"
-end
-
--- The view, loaded the first time it is asked for.
-function M.viewer()
-  if not M.V then
-    M.V = dofile(M.dir .. "/view.lua")(M)
+  local changed = changed_files()
+  if #changed > 0 and not force then
+    notify(
+      "Changed files are open here: " .. table.concat(changed, ", ") .. ". Write them, or :qa!",
+      vim.log.levels.WARN
+    )
+    return
   end
-  return M.V
+  if not bring_back() then
+    return
+  end
+  if how == "discard" then
+    clear()
+  end
+  if put_back() then
+    quit(force)
+    return
+  end
+  -- (Asking: the prompt stays, beside Claude.)
+  for _, win in ipairs(wins_of(view_buf())) do
+    if #api.nvim_tabpage_list_wins(0) > 1 then
+      api.nvim_win_close(win, true)
+    end
+  end
+  M.focus_prompt()
 end
 
--- The draft done with (sent, empty or thrown away): back to Claude, and this Neovim
--- closes (with the view up: Claude comes back in its place first).
-local function leave()
-  api.nvim_buf_set_lines(M.buf, 0, -1, false, {})
-  M.save()
-  M.kept = nil
+-- :q on the prompt, or :q! with how "discard". Beside Claude: back to Claude, and
+-- this Neovim closes. In the view: the prompt's window goes, the view stays.
+---@param how "keep"|"discard"
+function M.close_prompt(how)
+  if how == "discard" then
+    clear()
+  end
+  if not put_back() then
+    return
+  end
   if M.mode == "view" then
-    M.to_native()
+    hide_prompt()
+    local view = win_of(view_buf())
+    if view then
+      api.nvim_set_current_win(view)
+    end
   else
     rex({ "focus", M.pane })
     quit()
   end
 end
 
--- :q! and ZQ: the draft is thrown away.
-function M.discard()
-  leave()
-end
-
--- Paste the draft into Claude's prompt box, focus Claude and close the draft. With
--- nothing in it, just close it.
-function M.send()
-  local text = table.concat(lines(), "\n"):gsub("%s+$", "")
-  if text == "" then
-    return leave()
-  end
-  local state, err = M.claude_state()
-  if err then
-    notify(err .. "; the draft stays here", vim.log.levels.ERROR)
-    return
-  elseif state == "blocked" then
-    local back = M.mode == "view" and "q, answer it" or "answer it in Claude"
-    notify("Claude is waiting for an answer: " .. back .. ", then Ctrl+G again", vim.log.levels.WARN)
+-- :wq, :x, ZZ: send, then close (in the view: back to native).
+function M.send_and_close()
+  if not empty() and not M.send() then
     return
   end
-  -- A paste ends with an escape sequence, so none can be part of it.
-  local r = rex({ "send", "-b", M.pane }, "\27[200~" .. text:gsub("\27", "") .. "\27[201~")
-  if r.code ~= 0 then
-    notify(
-      "Could not paste into Claude (" .. vim.trim(r.stderr or "") .. "); the draft stays here",
-      vim.log.levels.ERROR
-    )
-    return
-  end
-  leave()
-end
-
--- Put text on the system clipboard, waiting until it is there (this Neovim is about
--- to close, which could cut off the clipboard provider's own job).
-local function to_clipboard(text)
-  for _, cmd in ipairs({ { "pbcopy" }, { "wl-copy" }, { "xclip", "-selection", "clipboard" } }) do
-    if vim.fn.executable(cmd[1]) == 1 then
-      return vim.system(cmd, { stdin = text }):wait()
-    end
-  end
-  vim.fn.setreg("+", text)
-end
-
--- Claude has quit in its pane: the draft goes with it, its text to the clipboard.
-local function claude_gone()
-  if M.ending then
-    return
-  end
-  M.ending = true
-  local text = table.concat(lines(), "\n"):gsub("%s+$", "")
-  if text ~= "" then
-    to_clipboard(text)
-  end
-  api.nvim_buf_set_lines(M.buf, 0, -1, false, {})
-  M.save()
   if M.mode == "view" then
-    M.bring_back() -- (the shell that is left in Claude's pane)
+    M.to_native("keep")
+  else
+    rex({ "focus", M.pane })
+    quit()
   end
-  vim.cmd("qall!")
+end
+
+-- ⌘G (and Ctrl+G here). Beside Claude: back to Claude, the text into its box. In the
+-- view: hide the prompt (text kept), or show it.
+---@return "ok"
+function M.prompt_key()
+  if M.mode ~= "view" then
+    M.close_prompt("keep")
+  elseif win_of(M.buf) then
+    hide_prompt()
+    local view = win_of(view_buf())
+    if view then
+      api.nvim_set_current_win(view)
+    end
+  else
+    M.focus_prompt()
+  end
+  return "ok"
+end
+
+-- ⌘⇧G (and Space v here). Beside Claude: the view. In the view: back to native, or,
+-- with the view out of sight, the view again.
+---@return "ok"
+function M.view_key()
+  if M.mode ~= "view" then
+    M.to_view()
+  elseif win_of(view_buf()) then
+    M.to_native("keep")
+  else
+    show_view()
+  end
+  return "ok"
+end
+
+-- Take in the text of Claude's box that bin/claude-draft left in the inbox, after
+-- what the prompt already holds; then the prompt, or with how "view" the view.
+---@param how? "view"
+---@return "ok"
+function M.take(how)
+  local id = M.pane:gsub("^block:", "")
+  local files = vim.fn.glob(M.run .. "/" .. id .. ".in.*", false, true)
+  table.sort(files)
+  for _, path in ipairs(files) do
+    local new = vim.fn.readfile(path)
+    while #new > 0 and new[#new]:match("^%s*$") do
+      table.remove(new)
+    end
+    if #new > 0 then
+      M.append(new)
+    end
+    os.remove(path)
+  end
+  -- A prompt with images stayed in Claude (bin/claude-draft): say why.
+  local images = M.run .. "/" .. id .. ".images"
+  if vim.uv.fs_stat(images) then
+    os.remove(images)
+    vim.schedule(function()
+      notify(
+        "Images stay in Claude:\nso does that prompt.\nAn image path on a line\nof its own here becomes\nan image in Claude."
+      )
+    end)
+  end
+  if how == "view" and M.mode ~= "view" then
+    M.to_view()
+  else
+    M.focus_prompt()
+    rex({ "focus", M.self })
+  end
+  return "ok"
+end
+
+-- Claude's lifetime ------------------------------------------------------------------
+
+-- Claude has quit in its pane: this Neovim goes with it, the prompt to the clipboard.
+local function claude_gone()
+  if M.leaving then
+    return
+  end
+  if not empty() then
+    to_clipboard(text())
+  end
+  clear()
+  if M.mode == "view" then
+    bring_back() -- (the shell that is left in Claude's pane)
+  end
+  quit(true)
 end
 
 -- The Claude process in Claude's pane: the pane's process, or one just under it
@@ -560,14 +693,12 @@ local function claude_runs()
     and vim.uv.fs_stat(("%s/.claude/sessions/%d.json"):format(vim.env.HOME, M.claude_pid)) ~= nil
 end
 
--- Learn Claude's process, then watch it.
 local function watch_claude()
   M.find_claude(function(_, pid)
     if not pid then
       return
     end
     M.claude_pid = pid
-    M.save() -- (records the owner of a draft with text)
     M.watch = vim.uv.new_timer()
     M.watch:start(
       1000,
@@ -582,15 +713,20 @@ local function watch_claude()
   end)
 end
 
--- When a kept draft was last written: today as 23:10, earlier as 9 Dec 23:10.
-local function kept_since(path)
-  local stat = vim.uv.fs_stat(path)
-  if not stat then
-    return nil
+-- This pane went (closed from Rex, or its screen lost some other way): the prompt
+-- is thrown away and Claude comes back.
+local function pane_gone()
+  if M.leaving then
+    return
   end
-  local t = stat.mtime.sec
-  return os.date(os.date("%x", t) == os.date("%x") and "%H:%M" or "%-d %b %H:%M", t)
+  M.leaving = true
+  clear()
+  if M.mode == "view" then
+    bring_back()
+  end
 end
+
+-- Top lines and keys ----------------------------------------------------------------
 
 -- What each window says on top: what it is and its keys, fewer when narrow.
 function M.winbar()
@@ -598,22 +734,81 @@ function M.winbar()
   local buf = api.nvim_win_get_buf(win)
   if buf == M.buf then
     local width = api.nvim_win_get_width(win)
-    local title = width < 70 and " 󰭹 Draft" or " 󰭹 Draft for Claude"
-    local kept = M.kept and ("%#Comment# · kept from " .. M.kept) or ""
-    local keys = width < 50 and "Ctrl+G → Claude"
-      or width < 90 and "Ctrl+G → Claude · :q keep · :q! discard"
-      or "Ctrl+G → Claude · :q keep · :q! discard · Ctrl+Shift+G view"
-    return "%#Title#" .. title .. kept .. "%=%#Comment#" .. keys .. " "
-  elseif M.V and buf == M.V.buf then
+    local asking = M.mode == "view" and M.V and M.V.state == "blocked"
+    local title = width < 70 and " 󰭹 Prompt" or " 󰭹 Prompt for Claude"
+    local keys
+    if asking then
+      return "%#Title#" .. title .. "%=%#WarningMsg# Claude is asking: ⌘⇧G to answer "
+    elseif M.mode == "view" then
+      keys = width < 50 and ":w send"
+        or width < 90 and ":w send · :q into Claude's box · ⌘G hide"
+        or ":w send · :q into Claude's box · :q! discard · ⌘G hide · ⌘⇧G back"
+    else
+      keys = width < 50 and ":w send"
+        or width < 90 and ":w send · :q into Claude's box · :q! discard"
+        or ":w send · :q into Claude's box · :q! discard · ⌘⇧G view"
+    end
+    return "%#Title#" .. title .. "%=%#Comment#" .. keys .. " "
+  elseif buf == view_buf() then
     return M.V.winbar()
   end
   return ""
 end
 
--- Keys shared by the draft and the view.
-function M.common_keys(buf)
-  vim.keymap.set("n", "<leader>v", M.toggle, { buffer = buf, desc = "Claude ↔ conversation view" })
+-- The commands caught as the command line is left, so they run instead of Vim's.
+local SEND = { "w", "wr", "wri", "writ", "write", "up", "upd", "upda", "updat", "update" }
+local SEND_CLOSE = { "wq", "x", "xi", "xit", "exi", "exit", "wqa", "wqal", "wqall", "xa", "xal", "xall" }
+local QUIT = { "q", "qu", "qui", "quit", "clo", "clos", "close" }
+local QUIT_ALL = { "qa", "qal", "qall", "quita", "quital", "quitall" }
+
+local function command_action(cmd, bang)
+  local buf = api.nvim_get_current_buf()
+  local is = function(list)
+    return vim.tbl_contains(list, cmd)
+  end
+  local how = bang and "discard" or "keep"
+  if buf == M.buf then
+    if is(SEND) then
+      return M.send
+    elseif is(SEND_CLOSE) then
+      return M.send_and_close
+    elseif is(QUIT) or (is(QUIT_ALL) and M.mode ~= "view") then
+      return function()
+        M.close_prompt(how)
+      end
+    elseif is(QUIT_ALL) then
+      return function()
+        M.to_native(how, bang)
+      end
+    end
+  elseif buf == view_buf() then
+    if is(SEND) then
+      return function() end -- nothing to write here
+    elseif is(SEND_CLOSE) then
+      return M.send_and_close
+    elseif is(QUIT) then
+      return function()
+        M.to_native("keep") -- never throws the prompt away from here
+      end
+    elseif is(QUIT_ALL) then
+      return function()
+        M.to_native(how, bang)
+      end
+    end
+  elseif M.mode == "view" and is(QUIT_ALL) then
+    -- (A file of the person's: :qa leaves the view as everywhere else here.)
+    return function()
+      M.to_native(how, bang)
+    end
+  end
 end
+
+-- Keys shared by the prompt and the view.
+function M.common_keys(buf)
+  vim.keymap.set("n", "<leader>v", M.view_key, { buffer = buf, desc = "Claude ↔ conversation view" })
+end
+
+-- Start ---------------------------------------------------------------------------
 
 function M.start()
   _G.ClaudeDraft = M
@@ -622,62 +817,82 @@ function M.start()
   M.dir = vim.fn.fnamemodify(assert(vim.env.CLAUDE_DRAFT_LUA), ":h")
   M.self = vim.env.REX_BLOCK
   M.buf = api.nvim_get_current_buf()
-  M.file = api.nvim_buf_get_name(M.buf)
   local buf = M.buf
   local id = M.pane:gsub("^block:", "")
   M.detached = M.run .. "/" .. id .. ".detached"
-  M.owner = M.file:gsub("%.md$", "") .. ".claude"
-  M.owned = vim.uv.fs_stat(M.owner) ~= nil
 
-  vim.b[buf].autoformat = false -- LazyVim: no format on :write either
-  vim.bo[buf].bufhidden = "hide"
-  -- Written by save() alone (:w included, BufWriteCmd below), so Neovim's own check
-  -- for a file changed on disk would only ask about our own writes: acwrite has none.
+  -- The prompt is a buffer, never a file: :w sends (below), and acwrite keeps Vim
+  -- from looking for the file on disk.
+  vim.b[buf].autoformat = false
   vim.bo[buf].buftype = "acwrite"
+  vim.bo[buf].bufhidden = "hide"
+  vim.bo[buf].swapfile = false
   vim.o.winbar = "%{%v:lua.ClaudeDraft.winbar()%}"
 
   for _, mode in ipairs({ "n", "i", "v" }) do
     vim.keymap.set(mode, "<C-g>", function()
       vim.cmd("stopinsert")
-      M.send()
-    end, { buffer = buf, desc = "Paste the draft into Claude" })
+      M.prompt_key()
+    end, { buffer = buf, desc = "Prompt into Claude's box (in the view: hide it)" })
   end
-  vim.keymap.set("n", "ZZ", M.send, { buffer = buf, desc = "Paste the draft into Claude" })
-  vim.keymap.set("n", "ZQ", M.discard, { buffer = buf, desc = "Throw the draft away" })
+  vim.keymap.set("n", "ZZ", M.send_and_close, { buffer = buf, desc = "Send and close" })
+  vim.keymap.set("n", "ZQ", function()
+    M.close_prompt("discard")
+  end, { buffer = buf, desc = "Throw the prompt away" })
   M.common_keys(buf)
 
-  -- The toggle pressed here: bin/claude-draft finds Claude's pane through this.
+  -- ⌘G and ⌘⇧G pressed here: bin/claude-draft finds Claude's pane through this.
   local pane_file = M.self and (M.run .. "/" .. M.self:gsub("^block:", "") .. ".pane")
   if pane_file then
     vim.fn.writefile({ M.pane }, pane_file)
   end
 
   local group = api.nvim_create_augroup("ClaudeDraft", { clear = true })
-  api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "InsertLeave", "FocusLost" }, {
+  -- Never "modified": nothing to write, and nothing for :q or :bd to stop at.
+  api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "InsertLeave" }, {
     group = group,
     buffer = buf,
     callback = function()
-      -- "kept from" stays until the draft is edited.
-      if M.kept and vim.b[buf].changedtick ~= M.kept_tick then
-        M.kept = nil
-      end
-      M.save()
+      vim.bo[buf].modified = false
     end,
   })
-  -- :w only saves, the way the draft saves itself (no formatters, no write hooks).
-  api.nvim_create_autocmd("BufWriteCmd", { group = group, buffer = buf, callback = M.save })
-  -- :wq, :x and the like paste the draft into Claude, as Ctrl+G does; :q! and the
-  -- like throw it away. (Caught as the command line is left, so it runs instead.)
-  local SEND = { "wq", "x", "xi", "xit", "exi", "exit", "wqa", "wqal", "wqall", "xa", "xal", "xall" }
-  local DISCARD = { "q", "qu", "qui", "quit", "qa", "qal", "qall", "quita", "quital", "quitall" }
+  -- A write from anywhere but the command line (a plugin's :wall) does nothing.
+  api.nvim_create_autocmd("BufWriteCmd", {
+    group = group,
+    buffer = buf,
+    callback = function()
+      vim.bo[buf].modified = false
+    end,
+  })
+  -- The prompt deleted (Space b d): as :q on it.
+  api.nvim_create_autocmd("BufDelete", {
+    group = group,
+    buffer = buf,
+    callback = function()
+      if M.leaving then
+        return
+      end
+      local kept = put_back()
+      if M.mode ~= "view" then
+        vim.schedule(function()
+          quit()
+        end)
+      elseif not kept then
+        vim.schedule(function()
+          vim.bo[buf].buflisted = true
+          M.focus_prompt()
+        end)
+      end
+    end,
+  })
   api.nvim_create_autocmd("CmdlineLeave", {
     group = group,
     callback = function()
-      if vim.fn.getcmdtype() ~= ":" or vim.v.event.abort or api.nvim_get_current_buf() ~= buf then
+      if vim.fn.getcmdtype() ~= ":" or vim.v.event.abort then
         return
       end
       local cmd, bang = vim.fn.getcmdline():match("^%s*(%a+)(!?)%s*$")
-      local act = vim.tbl_contains(SEND, cmd) and M.send or bang == "!" and vim.tbl_contains(DISCARD, cmd) and M.discard
+      local act = cmd and command_action(cmd, bang == "!")
       if act then
         vim.cmd("let v:event.abort = v:true")
         vim.schedule(act)
@@ -685,32 +900,47 @@ function M.start()
     end,
   })
   api.nvim_create_autocmd("VimResized", { group = group, callback = M.resize })
+  -- The last screen gone while this Neovim runs on (its pane closed in some way that
+  -- does not end it): leave as if the pane had closed.
+  api.nvim_create_autocmd("UILeave", {
+    group = group,
+    callback = function()
+      vim.defer_fn(function()
+        if #api.nvim_list_uis() == 0 and not M.leaving then
+          pane_gone()
+          vim.cmd("qall!")
+        end
+      end, 500)
+    end,
+  })
   api.nvim_create_autocmd("VimLeavePre", {
     group = group,
     callback = function()
-      M.save()
       if pane_file then
         os.remove(pane_file)
       end
-      -- Claude never stays out of sight when this pane goes.
+      vim.uv.fs_rmdir(M.run .. "/" .. id) -- (the folder the Prompt.md name is in)
+      if M.leaving then
+        return
+      end
+      -- No screen left: the pane was closed from Rex, and the prompt goes with it.
+      -- Otherwise (the last window closed with :q, say) the text goes to Claude.
+      if #api.nvim_list_uis() == 0 then
+        pane_gone()
+        return
+      end
+      M.leaving = true
       if M.mode == "view" then
         bring_back()
+      end
+      if not empty() and not select(1, paste(text(), false)) then
+        to_clipboard(text())
       end
     end,
   })
 
   os.remove(M.run .. "/" .. id .. ".starting")
-  -- A draft kept from before says so on top.
-  M.kept = not empty() and kept_since(M.file) or nil
-  if vim.env.CLAUDE_DRAFT_START == "toggle" then
-    M.to_view()
-  else
-    M.take()
-    if empty() then
-      vim.cmd("startinsert")
-    end
-  end
-  M.kept_tick = vim.b[buf].changedtick
+  M.take(vim.env.CLAUDE_DRAFT_START == "view" and "view" or nil)
   watch_claude()
 end
 

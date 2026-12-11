@@ -76,21 +76,67 @@ rex.bind("cmd+shift+m", "pane.move_to_tab")
 rex.unbind("cmd+shift+enter")
 rex.bind("cmd+shift+f", "pane.zoom")
 
--- Claude <-> its conversation view, from Claude's pane, its draft or the view: the
--- view takes Claude's place while Claude keeps running out of sight
--- (configs/nvim/bin/claude-draft --toggle; the Neovim side is lua/claude_draft/).
--- Through a login shell, for the PATH that has nvim and rex.
+-- Claude's prompt and conversation view (configs/nvim/bin/claude-draft; the Neovim
+-- side is lua/claude_draft/). ⌘G: the prompt in a Neovim beside Claude, or back into
+-- Claude's box. ⌘⇧G: the view in Claude's place with the prompt beside it, or back.
+-- In any other pane the keys keep their Rex meaning, Find Next and Find Previous.
+-- The script runs through a login shell, for the PATH that has nvim.
+local claude_uid
+local function claude_run_dir()
+  if not claude_uid then
+    local r = rex.exec({ "id", "-u" })
+    claude_uid = r and r.ok and (r.stdout:gsub("%s+", "")) or ""
+  end
+  return "/tmp/claude-draft-" .. claude_uid
+end
+
+-- A Claude pane, or Claude's Neovim (which leaves <its block>.pane in the run folder).
+local function claude_owns(block)
+  local file = io.open(claude_run_dir() .. "/" .. block:gsub("^block:", "") .. ".pane", "r")
+  if file then
+    file:close()
+    return true
+  end
+  local status = rex.block.call("com.superlogical.terminal", "program_status", { block_id = block })
+  for _, rec in ipairs(status and status.records or {}) do
+    if rec.app == "claude-code" or rec.effective_app == "claude-code" then
+      return true
+    end
+  end
+  -- A Claude left out of sight by its view: ⌘⇧G anywhere brings it back.
+  local lost = rex.exec({ "sh", "-c", 'ls "$1"/*.detached', "sh", claude_run_dir() })
+  return lost and lost.ok and lost.stdout ~= ""
+end
+
+local function claude_key(kind, fallback)
+  return function(ctx, args)
+    local block = (args and args.block) or ctx.block_id
+    if not block or not claude_owns(block) then
+      if fallback and ctx.origin == "key" then
+        rex.client.queue(fallback)
+      end
+      return "not a Claude pane"
+    end
+    local script = (args and args.script) or "$HOME/.config/nvim/bin/claude-draft"
+    local r, err = rex.exec({ "zsh", "-lc", script .. " --" .. kind .. ' "$1"', "zsh", block })
+    if not r then
+      return err
+    end
+    return r.ok and "ok" or ("claude-draft: " .. r.stderr)
+  end
+end
+
+rex.action({
+  name = "claude_prompt",
+  title = "Claude: Prompt in Neovim",
+  args = { block = "string?", script = "string?" },
+  run = claude_key("prompt", "client.find.next"),
+})
 rex.action({
   name = "claude_view",
-  title = "Claude: Toggle Conversation View",
+  title = "Claude: Conversation View",
   args = { block = "string?", script = "string?" },
-  run = function(ctx, args)
-    local block = (args and args.block) or ctx.block_id
-    if not block then return "no block" end
-    local script = (args and args.script) or "$HOME/.config/nvim/bin/claude-draft"
-    local r, err = rex.exec({ "zsh", "-lc", script .. ' --toggle "$1"', "zsh", block })
-    if not r then return err end
-    return r.ok and "ok" or ("claude-draft: " .. r.stderr)
-  end,
+  run = claude_key("view", "client.find.previous"),
 })
-rex.bind("ctrl+shift+g", "claude_view") -- (Ctrl+G is the draft)
+rex.bind("cmd+g", "claude_prompt") -- (elsewhere: Find Next)
+rex.bind("cmd+shift+g", "claude_view") -- (elsewhere: Find Previous; Go to Directory is in the palette)

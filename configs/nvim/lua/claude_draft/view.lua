@@ -8,9 +8,9 @@
 -- and the folder), and from that ~/.claude/projects/*/<session-id>.jsonl. Text shows
 -- once Claude has written it there, at the end of each reply step, not as it streams.
 --
--- Keys in the view: q back to Claude, Ctrl+G to the draft, Ctrl+G on a selection
--- quotes it into the draft, gd follows a link (a new Rex pane), ]] [[ from prompt to
--- prompt, Ctrl+Shift+G (Rex) or Space v the toggle.
+-- Keys in the view: q back to Claude, ⌘G or Ctrl+G to the prompt, Ctrl+G on a
+-- selection quotes it there, gd follows a link (a new Rex pane), t tools in full or
+-- in one line, ]] [[ from prompt to prompt, ⌘⇧G (Rex) or Space v back to Claude.
 
 local api, uv = vim.api, vim.uv
 
@@ -23,7 +23,7 @@ local SESSION_EVERY = 12 -- ticks between looking which session runs
 
 ---@param M table init.lua
 return function(M)
-  local V = {}
+  local V = { compact = true } -- tools in one line per run
   local home = vim.env.HOME
 
   -- The session running in Claude's pane (init.lua finds it).
@@ -52,27 +52,57 @@ return function(M)
     end
   end
 
+  -- Claude's state reported to Rex from this pane (the program status protocol,
+  -- OSC 7501), so that while Claude is out of sight the tab still shows it working
+  -- or asking; rec nil clears it.
+  local function report_osc(fields)
+    pcall(api.nvim_ui_send, "\27]7501;" .. fields .. "\27\\")
+  end
+  function V.report(rec)
+    if not rec then
+      if V.reported then
+        report_osc("state=clear")
+        V.reported = nil
+      end
+      return
+    end
+    local fields = { "state=" .. rec.state, "app=claude-view" }
+    if type(rec.kind) == "string" and rec.kind:match("^[%w_.,+/=-]+$") then
+      fields[#fields + 1] = "kind=" .. rec.kind
+    end
+    if type(rec.msg) == "string" and rec.msg ~= "" then
+      local msg = rec.msg:gsub("[%c]", " "):sub(1, 200)
+      fields[#fields + 1] = "msg=" .. vim.base64.encode(msg)
+    end
+    local line = table.concat(fields, ":")
+    if line ~= V.reported then
+      report_osc(line)
+      V.reported = line
+    end
+  end
+
   local function status()
     vim.system({ "rex", "block", "call", "-b", M.pane, "program_status" }, { text = true }, function(r)
-      local state = "gone"
+      local state, claude = "gone", nil
       if r.code == 0 then
         state = "none"
         local ok, data = pcall(vim.json.decode, r.stdout)
         for _, rec in ipairs(ok and type(data) == "table" and data.records or {}) do
           if rec.app == "claude-code" or rec.effective_app == "claude-code" then
-            state = rec.state
+            state, claude = rec.state, rec
           end
         end
       end
       vim.schedule(function()
+        if M.mode == "view" and claude then
+          V.report(claude)
+        end
         if state ~= V.state then
           local was = V.state
           V.state = state
           vim.cmd.redrawstatus({ bang = true })
           if state == "blocked" and was and M.mode == "view" then
-            M.notify("Claude is waiting for you: q to answer", vim.log.levels.WARN)
-          elseif state == "gone" or state == "none" then
-            M.notify("Claude has ended in its pane", vim.log.levels.WARN)
+            M.notify("Claude is asking: ⌘⇧G to answer", vim.log.levels.WARN)
           end
         end
       end)
@@ -101,7 +131,7 @@ return function(M)
       return line == "" and ">" or "> " .. line
     end, region)
     M.append(quoted)
-    M.focus_draft(true)
+    M.focus_prompt(true)
   end
 
   -- The link under the cursor: { wiki = name } for [[name]] (marksman's links, with
@@ -245,12 +275,25 @@ return function(M)
     local function map(mode, lhs, rhs, desc)
       vim.keymap.set(mode, lhs, rhs, { buffer = buf, desc = desc })
     end
-    map("n", "q", M.to_native, "Back to Claude")
+    local function native()
+      M.to_native("keep")
+    end
+    map("n", "q", native, "Back to Claude")
+    map("n", "ZQ", native, "Back to Claude")
+    map("n", "ZZ", M.send_and_close, "Send the prompt, back to Claude")
     map("n", "<C-g>", function()
-      M.focus_draft(true)
-    end, "Go to the draft")
-    map("x", "<C-g>", quote, "Quote into the draft")
+      M.focus_prompt(true)
+    end, "Go to the prompt")
+    map("x", "<C-g>", quote, "Quote into the prompt")
     map("n", "gd", follow_link, "Follow the link (a new Rex pane)")
+    map("n", "t", function()
+      V.compact = not V.compact
+      if V.view then
+        V.view.dirty = true
+        V.view.blocks = {} -- every block drawn again, tools short or in full
+        V.view:update()
+      end
+    end, "Tools in full or in one line")
     M.common_keys(buf)
   end
 
@@ -271,15 +314,18 @@ return function(M)
       on_delete = function()
         V.view, V.buf = nil, nil
       end,
+      compact = function()
+        return V.compact
+      end,
     })
     V.buf = V.view.buf
-    -- Out of the buffer list (the draft alone is in it, so the tab line stays away),
-    -- and named. Both count as deleting it from the list (BufDelete), which would end
-    -- the reader's view: that event is held off meanwhile.
+    -- In the buffer list as "Claude", so Shift+H/L and the buffer line reach it.
+    -- Renaming counts as deleting it from the list (BufDelete), which would end the
+    -- reader's view: that event is held off meanwhile.
     local ignore = vim.o.eventignore
     vim.opt.eventignore:append("BufDelete")
-    vim.bo[V.buf].buflisted = false
-    pcall(api.nvim_buf_set_name, V.buf, "claude://conversation")
+    vim.bo[V.buf].buflisted = true
+    pcall(api.nvim_buf_set_name, V.buf, "claude://Claude")
     vim.o.eventignore = ignore
     if not V.timer then
       V.timer = uv.new_timer()
@@ -312,16 +358,20 @@ return function(M)
     none = { "ClaudeReaderToolError", "ended" },
   }
 
+  -- After :w in the prompt: the view follows the conversation's end again.
+  function V.sent()
+    for _, win in ipairs(vim.fn.win_findbuf(V.buf or -1)) do
+      api.nvim_win_set_cursor(win, { api.nvim_buf_line_count(V.buf), 0 })
+    end
+  end
+
   function V.winbar()
     local label = LABEL[V.state or ""] or { "ClaudeReaderStatus", "…" }
     local name = V.name and (" %#Comment#· " .. V.name:gsub("%%", "%%%%")) or ""
     local empty = V.tr and "" or " %#Comment#· no conversation yet"
-    return ("%%#ClaudeReaderClaude# 󰚩 Claude %%#%s#%s%%<%s%s%%=%%#Comment#  q Claude · Ctrl+G draft · gd link · ]] [[ prompts "):format(
-      label[1],
-      label[2],
-      name,
-      empty
-    )
+    local keys = V.state == "blocked" and "%#WarningMsg# Claude is asking: ⌘⇧G to answer "
+      or "%#Comment#  q Claude · ⌘G prompt · gd link · t tools · ]] [[ prompts "
+    return ("%%#ClaudeReaderClaude# 󰚩 Claude %%#%s#%s%%<%s%s%%=%s"):format(label[1], label[2], name, empty, keys)
   end
 
   return V
