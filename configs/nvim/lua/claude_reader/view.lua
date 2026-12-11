@@ -99,11 +99,16 @@ end
 --   source     what to show, see session.lua
 --   on_attach  the buffer exists: the place for its keymaps
 --   on_delete  the buffer is being deleted (:bdelete, :bwipeout)
----@param opts { source: function, on_attach: fun(buf: integer), on_delete: fun(buf: integer) }
+--   compact    optional; returns true to draw each run of tools as one line and
+--              leave out questions not answered yet
+---@param opts { source: function, on_attach: fun(buf: integer), on_delete: fun(buf: integer), compact?: fun(): boolean }
 ---@return claude_reader.View
 function M.new(opts)
   local buf = api.nvim_create_buf(true, true)
-  local self = setmetatable({ buf = buf, blocks = {}, follow = {}, source = opts.source, dirty = true }, View)
+  local self = setmetatable(
+    { buf = buf, blocks = {}, follow = {}, source = opts.source, compact = opts.compact, dirty = true },
+    View
+  )
   vim.bo[buf].bufhidden = "hide"
   vim.bo[buf].swapfile = false
   vim.bo[buf].modifiable = false
@@ -262,7 +267,8 @@ function View:draw()
   self.dirty = false
   local buf = self.buf
   local entries, results, live = self.source()
-  local old, new = self.blocks, render.blocks(entries, results, live)
+  local compact = self.compact and self.compact() or false
+  local old, new = self.blocks, render.blocks(entries, results, live, compact)
 
   local first = 1
   while old[first] and new[first] and old[first].key == new[first].key and old[first].ver == new[first].ver do

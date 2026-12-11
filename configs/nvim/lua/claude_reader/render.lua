@@ -27,8 +27,9 @@ end
 ---@param entries claude_reader.Entry[]
 ---@param results table<string, claude_reader.Result>
 ---@param live { key: string, text: string }[] text still streaming, after the entries
+---@param compact? boolean each run of tools as one line; questions only once answered
 ---@return claude_reader.Block[]
-function M.blocks(entries, results, live)
+function M.blocks(entries, results, live, compact)
   local blocks = {}
   local speaker -- whose header the reader last saw
   local function add(block, who)
@@ -43,7 +44,14 @@ function M.blocks(entries, results, live)
   for _, entry in ipairs(entries) do
     if entry.kind == "tool" then
       if not group then
-        group = { key = entry.key, kind = "tools", tools = {}, ts = entry.ts }
+        group = {
+          key = entry.key,
+          kind = "tools",
+          tools = {},
+          ts = entry.ts,
+          compact = compact,
+          ver = compact and "c" or nil,
+        }
       end
       table.insert(group.tools, entry)
     else
@@ -52,7 +60,10 @@ function M.blocks(entries, results, live)
         group = nil
       end
       local block = { key = entry.key, kind = entry.kind, entry = entry, ts = entry.ts }
-      if entry.kind == "prompt" then
+      if compact and entry.kind == "question" and not results[entry.id] then
+        -- (A question not answered yet: in compact mode it shows once it is.)
+        block = nil
+      elseif entry.kind == "prompt" then
         add(block, "You")
         speaker = nil -- every prompt gets its header, also two in a row
       elseif entry.kind == "note" or entry.kind == "output" or entry.kind == "compact" then
@@ -125,7 +136,35 @@ end
 ---@param results table<string, claude_reader.Result>
 local function build(block, results)
   local entry = block.entry
-  if block.kind == "tools" then
+  if block.kind == "tools" and block.compact then
+    -- One dim line: the tools by name in order, with counts, and what failed.
+    local order, count, failed, pending = {}, {}, 0, false
+    for _, tool in ipairs(block.tools) do
+      local name = tool.name:match("^mcp__.-__(.+)$") or tool.name -- mcp__server__tool: tool
+      if not count[name] then
+        order[#order + 1] = name
+      end
+      count[name] = (count[name] or 0) + 1
+      local state = status(tool, results)
+      failed = failed + (state == "error" and 1 or 0)
+      pending = pending or state == "pending"
+    end
+    local parts = vim.tbl_map(function(name)
+      return count[name] > 1 and ("%s ×%d"):format(name, count[name]) or name
+    end, order)
+    local line = "󰒓 " .. table.concat(parts, " · ")
+    local marks = { { 0, 0, #line, "Comment" } }
+    if failed > 0 then
+      local note = (" · %d failed"):format(failed)
+      marks[#marks + 1] = { 0, #line, #line + #note, "ClaudeReaderToolError" }
+      line = line .. note
+    end
+    if pending then
+      marks[#marks + 1] = { 0, #line, #line + #" …", "Comment" }
+      line = line .. " …"
+    end
+    return { line }, marks
+  elseif block.kind == "tools" then
     -- One line per call, as a code block so markdown leaves commands and paths alone.
     local width = 0
     for _, tool in ipairs(block.tools) do
