@@ -131,16 +131,29 @@ export function codeBlock(ctx: Ctx, language: string, source: string): RenderEle
   const { Box, Text, Code } = ctx.t
   const icon = languageIcon(language)
   const label = language === '' ? '' : `${icon.glyph} ${language}`
-  const longest = Math.max(0, ...source.split('\n').map(cellWidth))
-  const width = Math.min(Math.max(longest + 1, cellWidth(label) + 1, 4), Math.max(4, ctx.width))
+  const lang = language === '' ? undefined : language
+  // Ragged right edge: each line is tinted only as far as its own text, so a
+  // selection copies no padding (a space after a trailing backslash breaks a shell
+  // continuation).
   return (
-    <Box flexDirection="column" width={width} backgroundColor={palette.codeBg}>
-      <Text backgroundColor={palette.codeBg}>
-        {label === '' ? ' ' : <Text color={icon.color}>{icon.glyph + ' '}</Text>}
-        {label === '' ? '' : <Text color={palette.codeLabel}>{language}</Text>}
-      </Text>
-      {source === '' ? <Text> </Text> : <Code source={source} language={language === '' ? undefined : language} />}
-      <Text> </Text>
+    <Box flexDirection="column" alignItems="flex-start">
+      <Box backgroundColor={palette.codeBg}>
+        <Text backgroundColor={palette.codeBg}>
+          {label === '' ? ' ' : <Text color={icon.color}>{icon.glyph + ' '}</Text>}
+          {label === '' ? '' : <Text color={palette.codeLabel}>{language}</Text>}
+        </Text>
+      </Box>
+      {source.split('\n').map(line =>
+        line === '' ? (
+          <Text> </Text>
+        ) : (
+          <Box flexDirection="row">
+            <Box backgroundColor={palette.codeBg} width={cellWidth(line)} flexShrink={1}>
+              <Code source={line} language={lang} />
+            </Box>
+          </Box>
+        ),
+      )}
     </Box>
   )
 }
