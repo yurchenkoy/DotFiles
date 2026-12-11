@@ -316,7 +316,7 @@ return function(M)
     local label = LABEL[V.state or ""] or { "ClaudeReaderStatus", "…" }
     local name = V.name and (" %#Comment#· " .. V.name:gsub("%%", "%%%%")) or ""
     local empty = V.tr and "" or " %#Comment#· no conversation yet"
-    return ("%%#ClaudeReaderClaude# 󰚩 Claude %%#%s#%s%%<%s%s%%=%%#Comment#q Claude · Ctrl+G draft · gd link · ]] [[ prompts "):format(
+    return ("%%#ClaudeReaderClaude# 󰚩 Claude %%#%s#%s%%<%s%s%%=%%#Comment#  q Claude · Ctrl+G draft · gd link · ]] [[ prompts "):format(
       label[1],
       label[2],
       name,
