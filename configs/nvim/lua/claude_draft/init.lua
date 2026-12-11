@@ -165,6 +165,16 @@ function M.take()
     end
     os.remove(path)
   end
+  -- A prompt with images stayed in Claude (bin/claude-draft): say why.
+  local images = M.run .. "/" .. id .. ".images"
+  if vim.uv.fs_stat(images) then
+    os.remove(images)
+    vim.schedule(function()
+      notify(
+        "Images stay in Claude:\nso does that prompt.\nAn image path on a line\nof its own here becomes\nan image in Claude."
+      )
+    end)
+  end
   M.focus_draft()
   if M.self then
     rex({ "focus", M.self })

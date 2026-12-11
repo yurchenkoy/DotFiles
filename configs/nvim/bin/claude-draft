@@ -104,17 +104,30 @@ draft=$state/$id.md
 ask() { talk "$sock" "$1"; } # an expression evaluated in the draft's Neovim
 alive() { [ -S "$sock" ] && [ "$(ask 1)" = 1 ]; }
 
+keep=
 if [ $mode = edit ]; then
-  # The box text waits in an inbox file of its own (several Ctrl+G in a row never
-  # overwrite each other) until the draft takes it in; the box is emptied only once
-  # it is there.
-  inbox=$run/$id.in.$(date +%s).$$
-  cp -- "$file" "$inbox" || exec nvim "$file"
+  if grep -q '\[Image #[0-9][0-9]*\]' -- "$file"; then
+    # Images attached in Claude stay there (this file gets only their [Image #N],
+    # and pasting that back loses them): so does the prompt, and the draft opens
+    # beside it with a note.
+    keep=1
+    : > "$run/$id.images"
+  else
+    # The box text waits in an inbox file of its own (several Ctrl+G in a row never
+    # overwrite each other) until the draft takes it in; the box is emptied only
+    # once it is there.
+    inbox=$run/$id.in.$(date +%s).$$
+    cp -- "$file" "$inbox" || exec nvim "$file"
+  fi
 fi
 give_back() {
   if [ $mode = edit ]; then
-    cat -- "$inbox" > "$file"
-    rm -f -- "$inbox"
+    if [ -n "$keep" ]; then
+      rm -f -- "$run/$id.images"
+    else
+      cat -- "$inbox" > "$file"
+      rm -f -- "$inbox"
+    fi
     exit 0
   fi
   exit 1
@@ -133,7 +146,7 @@ fi
 if alive; then
   if [ $mode = edit ]; then
     [ "$(ask "luaeval('ClaudeDraft.take()')")" = ok ] || give_back
-    : > "$file"
+    [ -n "$keep" ] || : > "$file"
   else
     ask "luaeval('ClaudeDraft.toggle()')" >/dev/null
   fi
@@ -161,5 +174,5 @@ rex split -b "$pane" --split "$dir" --cwd "$cwd" --label draft -- \
   CLAUDE_DRAFT_START="$mode" \
   nvim -n --listen "$sock" -c 'lua dofile(vim.env.CLAUDE_DRAFT_LUA).start()' -- "$draft" \
   >/dev/null 2>&1 || { rm -f -- "$starting"; give_back; }
-[ $mode = edit ] && : > "$file"
+[ $mode = edit ] && [ -z "$keep" ] && : > "$file"
 exit 0
