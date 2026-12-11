@@ -1,0 +1,6 @@
+{
+  "name": "markdown-style",
+  "version": "0.1.0",
+  "author": { "name": "Yuriy Y." },
+  "description": "Draws Claude's replies like render-markdown.nvim in the owner's Neovim: heading bars, code labels, bullets, callouts, quotes, tables"
+}

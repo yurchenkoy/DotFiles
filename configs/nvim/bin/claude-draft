@@ -1,0 +1,217 @@
+#!/bin/sh
+# Claude Code's editor ($VISUAL and $EDITOR) for plain `claude` in a Rex pane, and the
+# two Rex keys around it (configs/rex/init.lua).
+#
+#   claude-draft FILE          (Claude's Ctrl+G) The text of the prompt box, which
+#                              Claude hands over in FILE, moves to the prompt in a
+#                              Neovim beside Claude's pane (one per Claude pane, reused
+#                              while it is open); FILE is emptied and this returns at
+#                              once, so Claude's box is empty and Claude stays usable.
+#   claude-draft --prompt BLOCK
+#                              (⌘G) BLOCK is Claude's pane or its Neovim. From Claude:
+#                              Claude's own Ctrl+G, so the box text comes along. From
+#                              the Neovim: the prompt back into Claude's box, or in the
+#                              view the prompt hidden or shown.
+#   claude-draft --view BLOCK  (⌘⇧G) From Claude: the conversation view in Claude's
+#                              place with the prompt beside it, the box text in it.
+#                              From the Neovim: the view, or back to native.
+#
+# The Neovim side is lua/claude_draft/. Anything else this is run on as an editor
+# (/memory on a CLAUDE.md, a run outside Rex) gets plain Neovim, which Claude waits
+# for as with any editor.
+
+# Rex's own command is on PATH in Rex terminals, but not for an action Rex runs from
+# a key: then it is beside the Rex server, on macOS in its app.
+if ! command -v rex >/dev/null 2>&1; then
+  for dir in "$REX_BIN_DIR" \
+    "$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"; do
+    if [ -n "$dir" ] && [ -x "$dir/rex" ]; then
+      PATH=$dir:$PATH
+      export PATH
+      break
+    fi
+  done
+fi
+
+mode=edit
+case $1 in
+  --prompt | --view | --toggle)
+    mode=${1#--}
+    [ "$mode" = toggle ] && mode=view
+    pane=${2:-$REX_BLOCK}
+    if [ -z "$pane" ] || ! command -v rex >/dev/null 2>&1; then exit 1; fi
+    ;;
+  *)
+    file=$1
+    case $(basename -- "$file") in
+      claude-prompt-*.md) ;;
+      *) exec nvim "$@" ;;
+    esac
+    if [ $# -ne 1 ] || [ -z "$REX_BLOCK" ] || ! command -v rex >/dev/null 2>&1; then
+      exec nvim "$@"
+    fi
+    pane=$REX_BLOCK
+    ;;
+esac
+
+fail() { # set-up failed: an editor falls back to plain Neovim
+  [ "$mode" = edit ] && exec nvim "$file"
+  echo "claude-draft: $1" >&2
+  exit 1
+}
+
+# configs/nvim of the checkout this script is in, so a worktree tries its own Lua.
+here=$(cd "$(dirname -- "$0")/.." && pwd -P)
+# Sockets: a short path (macOS allows about 104 bytes, $TMPDIR is long).
+run=/tmp/claude-draft-$(id -u)
+mkdir -m 700 "$run" 2>/dev/null
+# (Only a folder of this user's own: anyone can create names in /tmp.)
+# shellcheck disable=SC2012 # (a fixed name, no odd characters)
+if ! [ -d "$run" ] || [ "$(ls -ldn "$run" | awk '{print $3}')" != "$(id -u)" ]; then
+  fail "no folder for the prompt"
+fi
+
+talk() { # an expression evaluated in the Neovim at socket $1
+  nvim --headless --server "$1" --remote-expr "$2" </dev/null 2>/dev/null
+}
+
+# A Claude moved aside for its view, whose Neovim went without bringing it back,
+# comes back beside the pane ⌘⇧G was pressed in; that is all ⌘⇧G does then.
+if [ "$mode" = view ]; then
+  back=
+  for rec in "$run"/*.detached; do
+    [ -f "$rec" ] || continue
+    lost=$(basename -- "$rec" .detached)
+    [ -S "$run/$lost.sock" ] && [ "$(talk "$run/$lost.sock" 1)" = 1 ] && continue
+    if rex block inspect "block:$lost" >/dev/null 2>&1; then
+      rex api call -s "$pane" session.move_block \
+        "{\"session_id\":\"$(cat -- "$rec")\",\"block_id\":\"block:$lost\",\"anchor_block_id\":\"$pane\"}" \
+        >/dev/null 2>&1 || continue
+      rex focus "block:$lost" >/dev/null 2>&1
+      back=1
+    fi
+    rm -f -- "$rec"
+  done
+  [ -n "$back" ] && exit 0
+fi
+
+# A key pressed in Claude's Neovim: its Claude pane is on record there.
+from=claude
+if [ "$mode" != edit ] && [ -f "$run/${pane#block:}.pane" ]; then
+  pane=$(cat -- "$run/${pane#block:}.pane")
+  from=nvim
+fi
+id=${pane#block:}
+sock=$run/$id.sock
+want_view=$run/$id.want-view
+starting=$run/$id.starting
+
+ask() { talk "$sock" "$1"; } # an expression evaluated in the prompt's Neovim
+alive() { [ -S "$sock" ] && [ "$(ask 1)" = 1 ]; }
+mtime() { stat -c %Y -- "$1" 2>/dev/null || stat -f %m -- "$1" 2>/dev/null; }
+fresh() { # $1 exists and is under 5 seconds old
+  since=$(mtime "$1")
+  [ -n "$since" ] && [ $(($(date +%s) - since)) -lt 5 ]
+}
+claude_state() {
+  rex block call -b "$pane" program_status 2>/dev/null |
+    sed -n 's/.*"state":"\([a-z]*\)"[^}]*"app":"claude-code".*/\1/p'
+}
+
+# A Neovim that is still starting (a key straight after the last) gets a moment to
+# open its socket.
+if fresh "$starting"; then
+  i=0
+  while [ $i -lt 30 ] && ! alive; do sleep 0.1; i=$((i + 1)); done
+fi
+
+# The keys. From the Neovim, it does the rest; from Claude, Claude's own Ctrl+G
+# brings the box text here (edit, below), unless Claude is asking a question, when
+# Ctrl+G would go to the question.
+if [ "$mode" != edit ]; then
+  if [ $from = nvim ]; then
+    alive || fail "Claude's Neovim does not answer"
+    ask "luaeval('ClaudeDraft.${mode}_key()')" >/dev/null
+    exit 0
+  fi
+  rex block call -b "$pane" program_status 2>/dev/null | grep -q '"claude-code"' || fail "no Claude in $pane"
+  if [ "$(claude_state)" != blocked ]; then
+    [ "$mode" = view ] && : >"$want_view"
+    rex send-key -b "$pane" ctrl+g >/dev/null 2>&1 || fail "could not reach Claude"
+    exit 0
+  fi
+  [ "$mode" = prompt ] && fail "Claude is asking a question: answer it first"
+  # ⌘⇧G while Claude asks: the view without the box text.
+  if alive; then
+    ask "luaeval('ClaudeDraft.view_key()')" >/dev/null
+    exit 0
+  fi
+fi
+
+# Claude's Ctrl+G, or ⌘⇧G straight from it (want_view, left just now).
+how=
+if fresh "$want_view"; then how=view; fi
+rm -f -- "$want_view"
+[ "$mode" = view ] && how=view
+
+keep=
+if [ "$mode" = edit ]; then
+  if grep -q '\[Image #[0-9][0-9]*\]' -- "$file"; then
+    # Images attached in Claude stay there (this file gets only their [Image #N],
+    # and pasting that back loses them): so does the prompt, and the Neovim opens
+    # beside it with a note.
+    keep=1
+    : >"$run/$id.images"
+  else
+    # The box text waits in an inbox file of its own (several Ctrl+G in a row never
+    # overwrite each other) until the Neovim takes it in; the box is emptied only
+    # once it is there.
+    inbox=$run/$id.in.$(date +%s).$$
+    cp -- "$file" "$inbox" || exec nvim "$file"
+  fi
+fi
+give_back() {
+  if [ "$mode" = edit ]; then
+    if [ -n "$keep" ]; then
+      rm -f -- "$run/$id.images"
+    else
+      cat -- "$inbox" >"$file"
+      rm -f -- "$inbox"
+    fi
+    exit 0
+  fi
+  exit 1
+}
+
+if alive; then
+  [ "$(ask "luaeval('ClaudeDraft.take(\"$how\")')")" = ok ] || give_back
+  [ "$mode" = edit ] && [ -z "$keep" ] && : >"$file"
+  exit 0
+fi
+rm -f -- "$sock"
+
+# Where Claude works, for the Neovim to start in.
+if [ "$mode" = edit ]; then
+  cwd=$PWD
+else
+  cwd=$(rex block call -b "$pane" process 2>/dev/null | sed -n 's/.*"foreground":{[^}]*"cwd":"\([^"]*\)".*/\1/p')
+  [ -d "$cwd" ] || cwd=$HOME
+fi
+
+# Beside Claude: right when its pane is wide, below when it is narrow.
+cols=$(rex block call -b "$pane" size 2>/dev/null | sed -n 's/.*"columns":\([0-9]*\).*/\1/p')
+if [ "${cols:-0}" -ge "${CLAUDE_DRAFT_WIDE:-160}" ]; then dir=right; else dir=below; fi
+
+# The prompt is a buffer named Prompt.md (in the buffer line); nothing is written.
+mkdir -p -- "$run/$id"
+touch -- "$starting"
+rex split -b "$pane" --split "$dir" --cwd "$cwd" --label prompt -- \
+  env CLAUDE_DRAFT_PANE="$pane" CLAUDE_DRAFT_RUN="$run" CLAUDE_DRAFT_LUA="$here/lua/claude_draft/init.lua" \
+  CLAUDE_DRAFT_START="$how" \
+  nvim -n --listen "$sock" -c 'lua dofile(vim.env.CLAUDE_DRAFT_LUA).start()' -- "$run/$id/Prompt.md" \
+  >/dev/null 2>&1 || {
+  rm -f -- "$starting"
+  give_back
+}
+[ "$mode" = edit ] && [ -z "$keep" ] && : >"$file"
+exit 0

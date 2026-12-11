@@ -139,11 +139,6 @@ get_idf() {
 # --- Aliases ---
 alias ls='eza'
 
-# Neovim as a Claude Code window (lua/claude_reader in the nvim config): a new session
-# in this directory. Arguments go to `claude` (`cvim --continue`, `cvim --model opus`);
-# they are split on spaces, so not a prompt.
-cvim() { nvim "+Claude $*" }
-
 # --- Initialize Completions ---
 # zsh-completions ships extra completion functions in its src/ dir; add it to
 # fpath before compinit so they're picked up.
