@@ -8,6 +8,8 @@
 #                              reused while it is open); FILE is emptied and this
 #                              returns at once, so Claude's box is empty and Claude
 #                              stays usable. Ctrl+G in the draft pastes the text back.
+#                              A draft kept with :q comes back on the next Ctrl+G
+#                              while that Claude runs, and goes once it has quit.
 #   claude-draft --toggle [BLOCK]
 #                              (A Rex key, configs/rex/init.lua) BLOCK is Claude's
 #                              pane or its Neovim: the conversation view takes
@@ -55,6 +57,20 @@ fi
 talk() { # an expression evaluated in the Neovim at socket $1
   nvim --headless --server "$1" --remote-expr "$2" </dev/null 2>/dev/null
 }
+
+# A draft lives as long as its Claude: kept drafts of Claudes that have quit go.
+# <pane>.claude holds the process ID of the Claude a draft was written for; its
+# record in ~/.claude/sessions/ is removed when Claude quits. (A draft whose Neovim
+# is open is left to that Neovim, which watches its Claude itself.)
+for owner in "$state"/*.claude; do
+  [ -f "$owner" ] || continue
+  kept=${owner%.claude}
+  [ -S "$run/$(basename -- "$kept").sock" ] && continue
+  pid=$(cat -- "$owner")
+  if ! kill -0 "$pid" 2>/dev/null || ! [ -f "$HOME/.claude/sessions/$pid.json" ]; then
+    rm -f -- "$kept.md" "$owner"
+  fi
+done
 
 # A Claude moved aside for its view, whose Neovim went without bringing it back
 # (its pane closed from Rex, say), comes back beside the pane the toggle was pressed
