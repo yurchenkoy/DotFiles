@@ -93,4 +93,4 @@ rex.action({
     return r.ok and "ok" or ("claude-draft: " .. r.stderr)
   end,
 })
-rex.bind("cmd+shift+r", "claude_view")
+rex.bind("ctrl+shift+g", "claude_view") -- (Ctrl+G is the draft)
