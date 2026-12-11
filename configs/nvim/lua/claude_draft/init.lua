@@ -738,10 +738,62 @@ function M.prompt_key()
   return "ok"
 end
 
+-- Whether this pane is in one of the session's windows. A Rex that does not answer
+-- counts as yes (nothing is done on a guess).
+---@return boolean
+local function in_a_window()
+  local r = rex({ "api", "call", "-s", M.pane, "session.view" })
+  local ok, view = pcall(vim.json.decode, r.stdout)
+  if r.code ~= 0 or not ok or type(view) ~= "table" then
+    return true
+  end
+  local function has(node)
+    if not node then
+      return false
+    end
+    if node.split then
+      return has(node.split.before) or has(node.split.after)
+    end
+    return node.block_id == M.self
+  end
+  for _, win in ipairs(view.windows or {}) do
+    for _, layer in ipairs(win.layers or {}) do
+      if has(layer.layout) then
+        return true
+      end
+    end
+  end
+  return false
+end
+
+-- Closed in Rex (⌘W on this pane) while on screen: Rex keeps it running out of sight
+-- for about a minute, for undo, so this Neovim still answers but nobody sees it. It
+-- goes now, its prompt with it (as closing the pane always meant), Claude back in
+-- place first if the view had it; the next ⌘G starts a new one (bin/claude-draft
+-- waits for this one to be gone).
+---@return boolean closed
+local function closed_in_rex()
+  if M.mode == "hidden" or in_a_window() then
+    return false
+  end
+  if M.mode == "view" then
+    bring_back(true)
+  end
+  clear()
+  M.leaving = true
+  vim.schedule(function()
+    vim.cmd("qall!")
+  end)
+  return true
+end
+
 -- ⌘⇧G (and Space v here). Beside Claude: the view. In the view: back to native, or,
 -- with the view out of sight, the view again.
----@return "ok"
+---@return "ok"|"closed"
 function M.view_key()
+  if closed_in_rex() then
+    return "closed"
+  end
   if M.mode ~= "view" then
     M.to_view()
   elseif win_of(view_buf()) then
@@ -755,8 +807,11 @@ end
 -- Take in the text of Claude's box that bin/claude-draft left in the inbox, after
 -- what the prompt already holds; then the prompt, or with how "view" the view.
 ---@param how? "view"
----@return "ok"
+---@return "ok"|"closed" closed: the inbox stays for the Neovim that comes next
 function M.take(how)
+  if closed_in_rex() then
+    return "closed"
+  end
   local id = M.pane:gsub("^block:", "")
   local files = vim.fn.glob(M.run .. "/" .. id .. ".in.*", false, true)
   table.sort(files)
