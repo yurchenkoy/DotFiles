@@ -9,7 +9,7 @@
 -- once Claude has written it there, at the end of each reply step, not as it streams.
 --
 -- Keys in the view: q back to Claude, ⌘G or Ctrl+G to the prompt, Ctrl+G on a
--- selection quotes it there, gd follows a link (a new Rex pane), t tools in full or
+-- selection quotes it there, gd follows a link (here, Ctrl+O back), t tools in full or
 -- in one line, ]] [[ from prompt to prompt, ⌘⇧G (Rex) or Space v back to Claude.
 
 local api, uv = vim.api, vim.uv
@@ -219,40 +219,14 @@ return function(M)
     return path
   end
 
-  -- Open a file in the Neovim of the link pane, a Rex pane beside the view (made the
-  -- first time, reused while it is open), at line if given.
-  local function open_in_pane(file, line)
-    local sock = M.run .. "/" .. M.self:gsub("^block:", "") .. ".link.sock"
-    local edit = "edit " .. (line and ("+" .. line .. " ") or "") .. vim.fn.fnameescape(file)
-    if uv.fs_stat(sock) then
-      local ok, ch = pcall(vim.fn.sockconnect, "pipe", sock, { rpc = true })
-      if ok and ch > 0 then
-        local done = pcall(vim.rpcrequest, ch, "nvim_command", edit)
-        vim.fn.chanclose(ch)
-        if done then
-          if V.link_pane then
-            M.rex({ "focus", V.link_pane })
-          end
-          return
-        end
-      end
-      os.remove(sock)
-    end
-    local size = M.rex({ "block", "call", "-b", M.self, "size" })
-    local cols = tonumber(size.stdout:match('"columns":(%d+)')) or 0
-    local args = { "split", "-b", M.self, "--split", cols >= 160 and "right" or "below" }
-    vim.list_extend(args, { "--cwd", vim.fn.getcwd(), "--label", "link", "--json", "--", "nvim", "--listen", sock })
+  -- Open a file in this window, at line if given, as gd does in a Markdown note
+  -- (plugins/markdown.lua): the view stays in the jump list, Ctrl+O comes back to it.
+  local function open_here(file, line)
+    vim.cmd("normal! m'")
+    vim.cmd("edit " .. vim.fn.fnameescape(file))
     if line then
-      args[#args + 1] = "+" .. line
+      pcall(api.nvim_win_set_cursor, 0, { line, 0 })
     end
-    vim.list_extend(args, { "--", file })
-    local r = M.rex(args)
-    if r.code ~= 0 then
-      M.notify("Could not open a pane: " .. vim.trim(r.stderr or ""), vim.log.levels.ERROR)
-      return
-    end
-    local ok, made = pcall(vim.json.decode, r.stdout)
-    V.link_pane = ok and type(made) == "table" and (made.block_ids and made.block_ids[1] or made.block_id) or nil
   end
 
   -- gd: follow the link under the cursor; a web address opens in the browser.
@@ -268,7 +242,7 @@ return function(M)
     if not file then
       return M.notify(err, vim.log.levels.WARN)
     end
-    open_in_pane(file, link.line)
+    open_here(file, link.line)
   end
 
   local function attach(buf)
@@ -285,7 +259,7 @@ return function(M)
       M.focus_prompt()
     end, "Go to the prompt")
     map("x", "<C-g>", quote, "Quote into the prompt")
-    map("n", "gd", follow_link, "Follow the link (a new Rex pane)")
+    map("n", "gd", follow_link, "Follow the link (Ctrl+O back)")
     map("n", "t", function()
       V.compact = not V.compact
       if V.view then
@@ -328,10 +302,27 @@ return function(M)
     pcall(api.nvim_buf_set_name, V.buf, "claude://Claude")
     vim.o.eventignore = ignore
     if not V.timer then
+      V.on_tick = vim.schedule_wrap(tick)
       V.timer = uv.new_timer()
-      V.timer:start(0, TICK, vim.schedule_wrap(tick))
+      V.timer:start(0, TICK, V.on_tick)
     end
     return V.buf
+  end
+
+  -- This Neovim hidden: no looks at the transcript, at Rex or at the session until it
+  -- is shown again.
+  function V.pause()
+    if V.timer then
+      V.timer:stop()
+    end
+  end
+
+  -- Shown again: a look at once (the transcript is read from where it was left), then
+  -- every TICK as before.
+  function V.resume()
+    if V.timer then
+      V.timer:start(0, TICK, V.on_tick)
+    end
   end
 
   -- The view has just come on screen: up to date at once, not a tick later.
