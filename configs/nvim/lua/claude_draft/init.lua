@@ -7,11 +7,13 @@
 --
 -- ⌘G (Rex) is about the prompt, ⌘⇧G about the view; Ctrl+G is Claude's own key and
 -- does what ⌘G does. Whether the view opens with the prompt beside it is the setting
--- vim.g.claude_view_prompt (lua/config/options.lua); ⌘G shows or hides it there. The prompt's text lives in the prompt buffer while this Neovim
--- runs; closing the prompt on purpose puts it into Claude's prompt box, :q! and the
--- like throw it away, and so does closing this pane from Rex. :w sends the prompt as
--- a message (paste and Enter) and keeps the prompt open. When Claude quits, this
--- Neovim closes with the text on the clipboard.
+-- vim.g.claude_view_prompt (lua/config/options.lua); ⌘G shows or hides it there.
+--
+-- The prompt's text lives in the prompt buffer while this Neovim runs; closing the
+-- prompt on purpose puts it into Claude's prompt box, :q! and the like throw it away,
+-- and so does closing this pane from Rex. :w sends the prompt as a message (paste and
+-- Enter) and keeps the prompt open. When Claude quits, this Neovim closes with the
+-- text on the clipboard.
 --
 -- Loaded with dofile() by bin/claude-draft, not from the runtimepath, so a worktree
 -- runs its own copy; ClaudeDraft is the global the script calls through the socket.
@@ -395,14 +397,40 @@ local function show_view()
   V.shown()
 end
 
+-- The room the view will have, in columns: this pane's, plus Claude's when the two
+-- stand side by side. Measured before Claude is moved aside.
+---@return integer
+local function view_columns()
+  if M.place.dir == "vertical" then
+    return vim.o.columns
+  end
+  local r = rex({ "block", "call", "-b", M.pane, "size" })
+  local claude = r.code == 0 and tonumber(r.stdout:match('"columns":(%d+)')) or 0
+  return vim.o.columns + claude
+end
+
+-- Whether the view opens with the prompt beside it, by vim.g.claude_view_prompt:
+-- true always, false never, "wide" (or unset) when the view has the room. "Wide" is
+-- the line bin/claude-draft puts the prompt pane right instead of below by.
+---@param columns integer
+---@return boolean
+local function view_with_prompt(columns)
+  local setting = vim.g.claude_view_prompt
+  if type(setting) == "boolean" then
+    return setting
+  end
+  return columns >= (tonumber(vim.env.CLAUDE_DRAFT_WIDE) or 160)
+end
+
 -- The view takes Claude's place; Claude keeps running out of sight. The prompt is
--- beside it when vim.g.claude_view_prompt is true, or when it holds text (the text of
+-- beside it when view_with_prompt() says so, or when it holds text (the text of
 -- Claude's box comes along); otherwise the view is alone and ⌘G shows the prompt.
 function M.to_view()
   if M.mode == "view" then
     return
   end
   M.place = place_of_claude()
+  local with_prompt = view_with_prompt(view_columns())
   if not M.session then
     notify("Rex does not answer; Claude stays", vim.log.levels.ERROR)
     return
@@ -419,7 +447,7 @@ function M.to_view()
   M.stand = stand_of_self()
   show_prompt()
   show_view()
-  if vim.g.claude_view_prompt == true or not empty() then
+  if with_prompt or not empty() then
     M.focus_prompt()
   else
     hide_prompt() -- (the view keeps the focus show_view gave it)
