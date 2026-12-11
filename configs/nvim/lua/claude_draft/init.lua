@@ -6,7 +6,8 @@
 --             the prompt; Claude's pane runs out of sight (detached) until it is back.
 --
 -- ⌘G (Rex) is about the prompt, ⌘⇧G about the view; Ctrl+G is Claude's own key and
--- does what ⌘G does. The prompt's text lives in the prompt buffer while this Neovim
+-- does what ⌘G does. Whether the view opens with the prompt beside it is the setting
+-- vim.g.claude_view_prompt (lua/config/options.lua); ⌘G shows or hides it there. The prompt's text lives in the prompt buffer while this Neovim
 -- runs; closing the prompt on purpose puts it into Claude's prompt box, :q! and the
 -- like throw it away, and so does closing this pane from Rex. :w sends the prompt as
 -- a message (paste and Enter) and keeps the prompt open. When Claude quits, this
@@ -394,8 +395,9 @@ local function show_view()
   V.shown()
 end
 
--- The view takes Claude's place, with the prompt beside it; Claude keeps running out
--- of sight.
+-- The view takes Claude's place; Claude keeps running out of sight. The prompt is
+-- beside it when vim.g.claude_view_prompt is true, or when it holds text (the text of
+-- Claude's box comes along); otherwise the view is alone and ⌘G shows the prompt.
 function M.to_view()
   if M.mode == "view" then
     return
@@ -417,7 +419,11 @@ function M.to_view()
   M.stand = stand_of_self()
   show_prompt()
   show_view()
-  M.focus_prompt()
+  if vim.g.claude_view_prompt == true or not empty() then
+    M.focus_prompt()
+  else
+    hide_prompt() -- (the view keeps the focus show_view gave it)
+  end
   rex({ "focus", M.self })
   -- This pane grows into Claude's room a moment later.
   vim.defer_fn(M.resize, 150)

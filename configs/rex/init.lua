@@ -78,7 +78,8 @@ rex.bind("cmd+shift+f", "pane.zoom")
 
 -- Claude's prompt and conversation view (configs/nvim/bin/claude-draft; the Neovim
 -- side is lua/claude_draft/). ⌘G: the prompt in a Neovim beside Claude, or back into
--- Claude's box. ⌘⇧G: the view in Claude's place with the prompt beside it, or back.
+-- Claude's box. ⌘⇧G: the view in Claude's place, or back; whether the prompt opens
+-- beside it is vim.g.claude_view_prompt (nvim lua/config/options.lua).
 -- In any other pane the keys keep their Rex meaning, Find Next and Find Previous.
 -- The script runs through a login shell, for the PATH that has nvim.
 local claude_uid

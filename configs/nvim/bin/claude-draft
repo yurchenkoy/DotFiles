@@ -13,7 +13,8 @@
 #                              the Neovim: the prompt back into Claude's box, or in the
 #                              view the prompt hidden or shown.
 #   claude-draft --view BLOCK  (⌘⇧G) From Claude: the conversation view in Claude's
-#                              place with the prompt beside it, the box text in it.
+#                              place, the box text in the prompt; the prompt beside
+#                              it if it holds text or vim.g.claude_view_prompt is set.
 #                              From the Neovim: the view, or back to native.
 #
 # The Neovim side is lua/claude_draft/. Anything else this is run on as an editor
