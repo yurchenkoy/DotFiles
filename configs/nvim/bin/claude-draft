@@ -188,9 +188,17 @@ give_back() {
 }
 
 if alive; then
-  [ "$(ask "luaeval('ClaudeDraft.take(\"$how\")')")" = ok ] || give_back
-  [ "$mode" = edit ] && [ -z "$keep" ] && : >"$file"
-  exit 0
+  answer=$(ask "luaeval('ClaudeDraft.take(\"$how\")')")
+  if [ "$answer" = ok ]; then
+    [ "$mode" = edit ] && [ -z "$keep" ] && : >"$file"
+    exit 0
+  fi
+  [ "$answer" = closed ] || give_back
+  # Its pane was closed in Rex (held out of sight for undo): that Neovim quits, and
+  # a new one starts below, once the old one is gone (it removes the socket as it
+  # goes, which would otherwise be the new one's).
+  i=0
+  while [ $i -lt 30 ] && [ -S "$sock" ]; do sleep 0.1; i=$((i + 1)); done
 fi
 rm -f -- "$sock"
 
