@@ -815,6 +815,17 @@ function M.start()
   M.pane = assert(vim.env.CLAUDE_DRAFT_PANE, "CLAUDE_DRAFT_PANE is not set")
   M.run = assert(vim.env.CLAUDE_DRAFT_RUN, "CLAUDE_DRAFT_RUN is not set")
   M.dir = vim.fn.fnamemodify(assert(vim.env.CLAUDE_DRAFT_LUA), ":h")
+  -- Run from a worktree: its own copy of the reader as well (lua/claude_reader),
+  -- through package.preload, which require asks before LazyVim's module cache.
+  local root = vim.fn.fnamemodify(M.dir, ":h:h")
+  if vim.uv.fs_realpath(root) ~= vim.uv.fs_realpath(vim.fn.stdpath("config")) then
+    for _, name in ipairs({ "transcript", "view", "render" }) do
+      package.loaded["claude_reader." .. name] = nil
+      package.preload["claude_reader." .. name] = function()
+        return dofile(root .. "/lua/claude_reader/" .. name .. ".lua")
+      end
+    end
+  end
   M.self = vim.env.REX_BLOCK
   M.buf = api.nvim_get_current_buf()
   local buf = M.buf
