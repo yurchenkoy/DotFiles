@@ -19,6 +19,19 @@
 # (/memory on a CLAUDE.md, a run outside Rex) gets plain Neovim, which Claude waits
 # for as with any editor.
 
+# Rex's own command is on PATH in Rex terminals, but not for an action Rex runs from
+# a key (configs/rex/init.lua): then it is beside the Rex server, on macOS in its app.
+if ! command -v rex >/dev/null 2>&1; then
+  for dir in "$REX_BIN_DIR" \
+    "$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"; do
+    if [ -n "$dir" ] && [ -x "$dir/rex" ]; then
+      PATH=$dir:$PATH
+      export PATH
+      break
+    fi
+  done
+fi
+
 mode=edit
 if [ "$1" = --toggle ]; then
   mode=toggle
