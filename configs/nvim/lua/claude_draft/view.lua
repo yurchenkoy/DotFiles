@@ -9,7 +9,8 @@
 -- once Claude has written it there, at the end of each reply step, not as it streams.
 --
 -- Keys in the view: q back to Claude, Ctrl+G to the draft, Ctrl+G on a selection
--- quotes it into the draft, ]] [[ from prompt to prompt, Space v the toggle.
+-- quotes it into the draft, gd follows a link (a new Rex pane), ]] [[ from prompt to
+-- prompt, Ctrl+Shift+G (Rex) or Space v the toggle.
 
 local api, uv = vim.api, vim.uv
 
@@ -25,57 +26,8 @@ return function(M)
   local V = {}
   local home = vim.env.HOME
 
-  local function read_json(path)
-    local file = io.open(path, "r")
-    if not file then
-      return nil
-    end
-    local text = file:read("*a")
-    file:close()
-    local ok, value = pcall(vim.json.decode, text)
-    return ok and type(value) == "table" and value or nil
-  end
-
-  -- The session record of a Claude process.
-  local function session_of(pid)
-    local rec = read_json(("%s/.claude/sessions/%d.json"):format(home, pid))
-    return rec and type(rec.sessionId) == "string" and rec or nil
-  end
-
-  -- Find the session running in Claude's pane: its process, or one just under it
-  -- (`claude` started through a shell).
-  local function find_session(done)
-    vim.system(
-      { "rex", "block", "call", "-b", M.pane, "process" },
-      { text = true },
-      vim.schedule_wrap(function(r)
-        local ok, info = pcall(vim.json.decode, r.stdout or "")
-        local pids = {}
-        for _, key in ipairs({ "foreground", "child" }) do
-          local p = ok and type(info) == "table" and info[key]
-          if type(p) == "table" and p.pid then
-            pids[#pids + 1] = p.pid
-          end
-        end
-        for _, pid in ipairs(pids) do
-          local rec = session_of(pid)
-          if rec then
-            return done(rec)
-          end
-        end
-        for _, pid in ipairs(pids) do
-          local kids = vim.system({ "pgrep", "-P", tostring(pid) }, { text = true }):wait().stdout or ""
-          for kid in kids:gmatch("%d+") do
-            local rec = session_of(tonumber(kid))
-            if rec then
-              return done(rec)
-            end
-          end
-        end
-        done(nil)
-      end)
-    )
-  end
+  -- The session running in Claude's pane (init.lua finds it).
+  local find_session = M.find_claude
 
   local function follow(rec)
     if not rec then
@@ -152,6 +104,143 @@ return function(M)
     M.focus_draft(true)
   end
 
+  -- The link under the cursor: { wiki = name } for [[name]] (marksman's links, with
+  -- |alias and #heading dropped), { url = … }, or { path = …, line = n }.
+  local function link_here()
+    local line = api.nvim_get_current_line()
+    local col = api.nvim_win_get_cursor(0)[2] + 1
+    -- The first capture of pattern in a match that covers the cursor.
+    local function around(pattern)
+      local init = 1
+      while true do
+        local s, e, cap = line:find(pattern, init)
+        if not s then
+          return nil
+        end
+        if col >= s and col <= e then
+          return cap
+        end
+        init = e + 1
+      end
+    end
+    local wiki = around("%[%[([^%]]+)%]%]")
+    if wiki then
+      return { wiki = vim.trim((wiki:gsub("|.*", ""):gsub("#.*", ""))) }
+    end
+    local target = around("%[[^%]]*%]%(<?([^%)%s>]+)>?[^%)]*%)")
+    local url = target and target:match("^%a[%w+.-]*://") and target or around("(%a[%w+.-]*://[^%s<>\"'`]+)")
+    if url then
+      return { url = (url:gsub("[.,;:!?)%]]+$", "")) }
+    end
+    if target then
+      return { path = target:gsub("#.*", "") }
+    end
+    local path = vim.fn.expand("<cfile>")
+    if path == "" then
+      return nil
+    end
+    return { path = path, line = tonumber(around("[%w._/~+-]+:(%d+)")) }
+  end
+
+  -- Where [[name]] links resolve: the folder with .marksman.toml (or its notes/) from
+  -- Claude's folder up, else Claude's folder (its notes/ first).
+  local function wiki_roots(cwd)
+    local dir = cwd
+    while true do
+      if uv.fs_stat(dir .. "/.marksman.toml") then
+        return { dir }
+      elseif uv.fs_stat(dir .. "/notes/.marksman.toml") then
+        return { dir .. "/notes" }
+      end
+      local up = vim.fs.dirname(dir)
+      if up == dir then
+        break
+      end
+      dir = up
+    end
+    local roots = vim.fn.isdirectory(cwd .. "/notes") == 1 and { cwd .. "/notes" } or {}
+    if cwd ~= home then
+      roots[#roots + 1] = cwd
+    end
+    return roots
+  end
+
+  local function resolve(link)
+    local cwd = vim.fn.getcwd()
+    if link.wiki then
+      local want = "/" .. link.wiki:lower():gsub("%.md$", "") .. ".md"
+      for _, root in ipairs(wiki_roots(cwd)) do
+        local found = vim.fs.find(function(name, dir)
+          return (dir .. "/" .. name):lower():sub(-#want) == want
+        end, { path = root, type = "file", limit = 1, follow = true })[1]
+        if found then
+          return found
+        end
+      end
+      return nil, "No note " .. link.wiki .. ".md here"
+    end
+    local path = vim.fs.normalize(link.path)
+    if not path:match("^/") then
+      path = cwd .. "/" .. path
+    end
+    if not uv.fs_stat(path) then
+      return nil, "No file " .. link.path
+    end
+    return path
+  end
+
+  -- Open a file in the Neovim of the link pane, a Rex pane beside the view (made the
+  -- first time, reused while it is open), at line if given.
+  local function open_in_pane(file, line)
+    local sock = M.run .. "/" .. M.self:gsub("^block:", "") .. ".link.sock"
+    local edit = "edit " .. (line and ("+" .. line .. " ") or "") .. vim.fn.fnameescape(file)
+    if uv.fs_stat(sock) then
+      local ok, ch = pcall(vim.fn.sockconnect, "pipe", sock, { rpc = true })
+      if ok and ch > 0 then
+        local done = pcall(vim.rpcrequest, ch, "nvim_command", edit)
+        vim.fn.chanclose(ch)
+        if done then
+          if V.link_pane then
+            M.rex({ "focus", V.link_pane })
+          end
+          return
+        end
+      end
+      os.remove(sock)
+    end
+    local size = M.rex({ "block", "call", "-b", M.self, "size" })
+    local cols = tonumber(size.stdout:match('"columns":(%d+)')) or 0
+    local args = { "split", "-b", M.self, "--split", cols >= 160 and "right" or "below" }
+    vim.list_extend(args, { "--cwd", vim.fn.getcwd(), "--label", "link", "--json", "--", "nvim", "--listen", sock })
+    if line then
+      args[#args + 1] = "+" .. line
+    end
+    vim.list_extend(args, { "--", file })
+    local r = M.rex(args)
+    if r.code ~= 0 then
+      M.notify("Could not open a pane: " .. vim.trim(r.stderr or ""), vim.log.levels.ERROR)
+      return
+    end
+    local ok, made = pcall(vim.json.decode, r.stdout)
+    V.link_pane = ok and type(made) == "table" and (made.block_ids and made.block_ids[1] or made.block_id) or nil
+  end
+
+  -- gd: follow the link under the cursor; a web address opens in the browser.
+  local function follow_link()
+    local link = link_here()
+    if not link then
+      return M.notify("No link under the cursor", vim.log.levels.WARN)
+    end
+    if link.url then
+      return vim.ui.open(link.url)
+    end
+    local file, err = resolve(link)
+    if not file then
+      return M.notify(err, vim.log.levels.WARN)
+    end
+    open_in_pane(file, link.line)
+  end
+
   local function attach(buf)
     local function map(mode, lhs, rhs, desc)
       vim.keymap.set(mode, lhs, rhs, { buffer = buf, desc = desc })
@@ -161,6 +250,7 @@ return function(M)
       M.focus_draft(true)
     end, "Go to the draft")
     map("x", "<C-g>", quote, "Quote into the draft")
+    map("n", "gd", follow_link, "Follow the link (a new Rex pane)")
     M.common_keys(buf)
   end
 
@@ -215,6 +305,7 @@ return function(M)
 
   local LABEL = {
     idle = { "ClaudeReaderStatus", "idle" },
+    done = { "ClaudeReaderStatus", "done" },
     working = { "ClaudeReaderStatusWorking", "working…" },
     blocked = { "ClaudeReaderStatusWaiting", "waiting for you" },
     gone = { "ClaudeReaderToolError", "ended" },
@@ -225,7 +316,7 @@ return function(M)
     local label = LABEL[V.state or ""] or { "ClaudeReaderStatus", "…" }
     local name = V.name and (" %#Comment#· " .. V.name:gsub("%%", "%%%%")) or ""
     local empty = V.tr and "" or " %#Comment#· no conversation yet"
-    return ("%%#ClaudeReaderClaude# 󰚩 Claude %%#%s#%s%%<%s%s%%=%%#Comment#q Claude · Ctrl+G draft · ]] [[ prompts "):format(
+    return ("%%#ClaudeReaderClaude# 󰚩 Claude %%#%s#%s%%<%s%s%%=%%#Comment#q Claude · Ctrl+G draft · gd link · ]] [[ prompts "):format(
       label[1],
       label[2],
       name,
