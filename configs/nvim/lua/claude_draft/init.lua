@@ -216,8 +216,7 @@ local function show_prompt()
 end
 
 -- Go to the prompt, the cursor at its end.
----@param insert? boolean true: start typing on a new line; false: stay in normal mode;
----  nil: type only into an empty prompt
+---@param insert? boolean start typing on a new line (after a quote); else normal mode
 function M.focus_prompt(insert)
   local win = show_prompt()
   api.nvim_set_current_win(win)
@@ -232,7 +231,7 @@ function M.focus_prompt(insert)
     api.nvim_buf_set_lines(M.buf, keep, -1, false, { "", "" })
   end
   api.nvim_win_set_cursor(win, { api.nvim_buf_line_count(M.buf), 0 })
-  if insert or (insert == nil and empty()) then
+  if insert then
     vim.cmd("startinsert!")
   else
     vim.cmd("normal! $")
@@ -418,7 +417,7 @@ function M.to_view()
   M.stand = stand_of_self()
   show_prompt()
   show_view()
-  M.focus_prompt(false) -- (⌘⇧G: in normal mode, to read or move about first)
+  M.focus_prompt()
   rex({ "focus", M.self })
   -- This pane grows into Claude's room a moment later.
   vim.defer_fn(M.resize, 150)
