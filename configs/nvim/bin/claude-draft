@@ -137,8 +137,9 @@ if [ "$mode" != edit ]; then
     ask "luaeval('ClaudeDraft.${mode}_key()')" >/dev/null
     exit 0
   fi
-  rex block call -b "$pane" program_status 2>/dev/null | grep -q '"claude-code"' || fail "no Claude in $pane"
-  if [ "$(claude_state)" != blocked ]; then
+  state=$(claude_state) # (one call: empty when no Claude runs there)
+  [ -n "$state" ] || fail "no Claude in $pane"
+  if [ "$state" != blocked ]; then
     [ "$mode" = view ] && : >"$want_view"
     rex send-key -b "$pane" ctrl+g >/dev/null 2>&1 || fail "could not reach Claude"
     exit 0

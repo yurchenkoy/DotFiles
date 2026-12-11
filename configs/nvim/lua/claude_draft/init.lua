@@ -485,37 +485,28 @@ end
 -- The view takes Claude's place; Claude keeps running out of sight. The prompt is
 -- beside it when view_with_prompt() says so, or when it holds text (the text of
 -- Claude's box comes along); otherwise the view is alone and ⌘G shows the prompt.
--- From hidden, this pane goes beside Claude and Claude aside straight after, so the
--- view comes in one step and Claude's whole room is the view's.
+-- One step on screen: the windows are laid out for the view first, while this pane is
+-- still hidden (or before it grows), and only then do the panes move: from hidden,
+-- this pane beside Claude and Claude aside straight after, so Claude's whole room is
+-- the view's.
 function M.to_view()
   if M.mode == "view" then
     return
   end
-  local columns
-  if M.mode == "hidden" then
+  local from, columns = M.mode, nil
+  if from == "hidden" then
     columns = claude_columns() -- (Claude alone: the room the view will have)
-    if not place_beside_claude(columns) then
-      return
-    end
+    M.place = { dir = is_wide(columns) and "horizontal" or "vertical", side = "before", ratio = 0.5 }
   else
     M.place = place_of_claude()
     columns = view_columns()
   end
-  local with_prompt = view_with_prompt(columns)
   if not session_id() then
     notify("Rex does not answer; Claude stays", vim.log.levels.ERROR)
     return
   end
-  local _, err = session_call("session.detach_block", { block_id = M.pane })
-  if err then
-    notify("Could not move Claude aside: " .. err, vim.log.levels.ERROR)
-    return
-  end
-  -- On record until Claude is back: ⌘⇧G brings it back from anywhere if this Neovim
-  -- goes without doing so (bin/claude-draft).
-  vim.fn.writefile({ M.session }, M.detached)
-  M.mode = "view"
-  M.stand = stand_of_self()
+  local with_prompt = view_with_prompt(columns)
+  M.mode = "view" -- (show_prompt and show_view lay the windows out for the view)
   show_prompt()
   show_view()
   if with_prompt or not empty() then
@@ -523,6 +514,29 @@ function M.to_view()
   else
     hide_prompt() -- (the view keeps the focus show_view gave it)
   end
+  -- Something failed: as it was, the prompt pane's windows again.
+  local function undo(state)
+    M.mode = state
+    for _, win in ipairs(wins_of(view_buf())) do
+      if can_close_one() then
+        api.nvim_win_close(win, true)
+      end
+    end
+    M.focus_prompt()
+  end
+  if from == "hidden" and not place_beside_claude(columns) then
+    return undo("hidden")
+  end
+  local _, err = session_call("session.detach_block", { block_id = M.pane })
+  if err then
+    notify("Could not move Claude aside: " .. err, vim.log.levels.ERROR)
+    return undo("prompt")
+  end
+  -- On record until Claude is back: ⌘⇧G brings it back from anywhere if this Neovim
+  -- goes without doing so (bin/claude-draft).
+  vim.fn.writefile({ M.session }, M.detached)
+  M.mode = "view"
+  M.stand = stand_of_self()
   rex({ "focus", M.self })
   -- This pane grows into Claude's room a moment later.
   vim.defer_fn(M.resize, 150)
@@ -970,6 +984,72 @@ end
 
 -- Start ---------------------------------------------------------------------------
 
+-- The prompt buffer's own settings, keys and events. Deleting the buffer (Space b d,
+-- :bd) takes them all with it; as this Neovim lives on, the buffer is loaded and set
+-- up again then.
+---@param buf integer
+local function setup_prompt(buf)
+  local group = M.group
+  api.nvim_clear_autocmds({ group = group, buffer = buf }) -- (once only, however often)
+  -- The prompt is a buffer, never a file: :w sends (command_action), and acwrite keeps
+  -- Vim from looking for the file on disk.
+  vim.b[buf].autoformat = false
+  vim.bo[buf].buftype = "acwrite"
+  vim.bo[buf].bufhidden = "hide"
+  vim.bo[buf].swapfile = false
+
+  for _, mode in ipairs({ "n", "i", "v" }) do
+    vim.keymap.set(mode, "<C-g>", function()
+      vim.cmd("stopinsert")
+      M.prompt_key()
+    end, { buffer = buf, desc = "Prompt into Claude's box (in the view: hide it)" })
+  end
+  vim.keymap.set("n", "ZZ", M.send_and_close, { buffer = buf, desc = "Send and close" })
+  vim.keymap.set("n", "ZQ", function()
+    M.close_prompt("discard")
+  end, { buffer = buf, desc = "Throw the prompt away" })
+  M.common_keys(buf)
+
+  -- Never "modified": nothing to write, and nothing for :q or :bd to stop at.
+  api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "InsertLeave" }, {
+    group = group,
+    buffer = buf,
+    callback = function()
+      vim.bo[buf].modified = false
+    end,
+  })
+  -- A write from anywhere but the command line (a plugin's :wall) does nothing.
+  api.nvim_create_autocmd("BufWriteCmd", {
+    group = group,
+    buffer = buf,
+    callback = function()
+      vim.bo[buf].modified = false
+    end,
+  })
+  -- The prompt deleted: as :q on it.
+  api.nvim_create_autocmd("BufDelete", {
+    group = group,
+    buffer = buf,
+    callback = function()
+      if M.leaving then
+        return
+      end
+      local kept = put_back()
+      vim.schedule(function()
+        vim.fn.bufload(buf)
+        vim.bo[buf].buflisted = true
+        setup_prompt(buf)
+        if M.mode ~= "view" then
+          hide()
+        elseif not kept then
+          M.focus_prompt()
+        end
+      end)
+    end,
+  })
+end
+
+
 function M.start()
   _G.ClaudeDraft = M
   M.pane = assert(vim.env.CLAUDE_DRAFT_PANE, "CLAUDE_DRAFT_PANE is not set")
@@ -993,25 +1073,7 @@ function M.start()
   local id = M.pane:gsub("^block:", "")
   M.detached = M.run .. "/" .. id .. ".detached"
 
-  -- The prompt is a buffer, never a file: :w sends (below), and acwrite keeps Vim
-  -- from looking for the file on disk.
-  vim.b[buf].autoformat = false
-  vim.bo[buf].buftype = "acwrite"
-  vim.bo[buf].bufhidden = "hide"
-  vim.bo[buf].swapfile = false
   status_line()
-
-  for _, mode in ipairs({ "n", "i", "v" }) do
-    vim.keymap.set(mode, "<C-g>", function()
-      vim.cmd("stopinsert")
-      M.prompt_key()
-    end, { buffer = buf, desc = "Prompt into Claude's box (in the view: hide it)" })
-  end
-  vim.keymap.set("n", "ZZ", M.send_and_close, { buffer = buf, desc = "Send and close" })
-  vim.keymap.set("n", "ZQ", function()
-    M.close_prompt("discard")
-  end, { buffer = buf, desc = "Throw the prompt away" })
-  M.common_keys(buf)
 
   -- ⌘G and ⌘⇧G pressed here: bin/claude-draft finds Claude's pane through this.
   local pane_file = M.self and (M.run .. "/" .. M.self:gsub("^block:", "") .. ".pane")
@@ -1020,43 +1082,8 @@ function M.start()
   end
 
   local group = api.nvim_create_augroup("ClaudeDraft", { clear = true })
-  -- Never "modified": nothing to write, and nothing for :q or :bd to stop at.
-  api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "InsertLeave" }, {
-    group = group,
-    buffer = buf,
-    callback = function()
-      vim.bo[buf].modified = false
-    end,
-  })
-  -- A write from anywhere but the command line (a plugin's :wall) does nothing.
-  api.nvim_create_autocmd("BufWriteCmd", {
-    group = group,
-    buffer = buf,
-    callback = function()
-      vim.bo[buf].modified = false
-    end,
-  })
-  -- The prompt deleted (Space b d): as :q on it. The buffer stays this Neovim's prompt
-  -- (listed and loaded again) for as long as it runs.
-  api.nvim_create_autocmd("BufDelete", {
-    group = group,
-    buffer = buf,
-    callback = function()
-      if M.leaving then
-        return
-      end
-      local kept = put_back()
-      vim.schedule(function()
-        vim.fn.bufload(buf)
-        vim.bo[buf].buflisted = true
-        if M.mode ~= "view" then
-          hide()
-        elseif not kept then
-          M.focus_prompt()
-        end
-      end)
-    end,
-  })
+  M.group = group
+  setup_prompt(buf)
   api.nvim_create_autocmd("CmdlineLeave", {
     group = group,
     callback = function()
@@ -1113,7 +1140,22 @@ function M.start()
 
   os.remove(M.run .. "/" .. id .. ".starting")
   watch_claude() -- (first: hiding needs the Claude process it finds)
-  M.take(vim.env.CLAUDE_DRAFT_START == "view" and "view" or nil)
+  -- On screen once the config has drawn all of itself (LazyVim loads the status line
+  -- and the buffer line on VeryLazy, after the first screen), so nothing pops in.
+  local function show()
+    M.take(vim.env.CLAUDE_DRAFT_START == "view" and "view" or nil)
+  end
+  if package.loaded["lazy"] then
+    api.nvim_create_autocmd("User", {
+      pattern = "VeryLazy",
+      once = true,
+      callback = function()
+        vim.schedule(show)
+      end,
+    })
+  else
+    show()
+  end
 end
 
 return M
