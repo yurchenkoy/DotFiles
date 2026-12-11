@@ -14,7 +14,7 @@ vim.api.nvim_create_autocmd("FileType", {
   end,
 })
 
--- No smooth scrolling in markdown or the Claude reader (lua/claude_reader, which renders
+-- No smooth scrolling in markdown or Claude's view (filetype claudereader, which renders
 -- as markdown). render-markdown draws wide table rows as virtual lines, and snacks.scroll's
 -- animation keeps snapping back over them, so <C-d>/<C-u> get stuck.
 vim.api.nvim_create_autocmd("FileType", {
@@ -24,14 +24,14 @@ vim.api.nvim_create_autocmd("FileType", {
   end,
 })
 
--- Parse treesitter synchronously while a Claude window has focus: the reader, the
--- draft or Claude's terminal (lua/claude_reader). Neovim 0.12 parses in the
--- background once a parse takes over 3ms, and in a buffer that changes several times a
--- second (a reply streaming into the reader) that sometimes draws a frame where some
+-- Parse treesitter synchronously while Claude's view has focus (filetype claudereader).
+-- Neovim 0.12 parses in the background once a parse takes over 3ms, and in a buffer
+-- that changes several times a
+-- second (a reply streaming into the view) that sometimes draws a frame where some
 -- lines lose their markdown_inline highlights: **bold** and `code` flicker between
 -- rendered and raw. Other buffers keep async parsing so large files don't stall
 -- keystrokes. (FileType covers a buffer that is entered before its filetype is set.)
-local claude_filetypes = { claudereader = true, claudedraft = true, claudeprompt = true }
+local claude_filetypes = { claudereader = true }
 vim.api.nvim_create_autocmd({ "BufEnter", "WinEnter", "FileType" }, {
   group = vim.api.nvim_create_augroup("claudereader_sync_parsing", {}),
   callback = function()

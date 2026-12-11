@@ -17,8 +17,8 @@
 //   bold            @markup.strong
 //   links           @markup.link.label.markdown_inline
 //   rule            RenderMarkdownDash -> LineNr
-//   your prompt     ClaudeReaderPrompt (cvim's tint for the owner's own prompts),
-//                   ClaudeReaderYou (cvim's colour for the owner as speaker)
+//   your prompt     ClaudeReaderPrompt (the view's tint for the owner's own prompts),
+//                   ClaudeReaderYou (the view's colour for the owner as speaker)
 //
 // One deliberate difference: render-markdown's code background (RenderMarkdownCode
 // -> ColorColumn) is empty in this theme, so Neovim draws code blocks without one.

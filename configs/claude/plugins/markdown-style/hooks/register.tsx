@@ -47,7 +47,7 @@ export const register: Register = on => {
     )
   })
 
-  // Your own prompts (typed, or sent from the phone) on cvim's faint blue tint with a
+  // Your own prompts (typed, or sent from the phone) on the Neovim view's faint blue tint with a
   // blue `❯`, in place of Claude Code's grey bar. Notifications, other agents'
   // messages keep the engine's drawing. (Your prompts arrive with isExpanded false in
   // the normal view and are drawn whole all the same, measured 2026-12-10.)

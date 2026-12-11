@@ -1,6 +1,0 @@
-{
-  "name": "nvim-reader",
-  "version": "0.1.0",
-  "description": "Mirrors the session's transcript path, turn state and in-flight reply to a file for Neovim's claude_reader",
-  "types": "./types/index.d.ts"
-}
