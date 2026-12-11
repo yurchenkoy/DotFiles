@@ -11,6 +11,11 @@ vim.filetype.add({
 -- C++ syntax are used for every header
 vim.g.c_syntax_for_h = true
 
+-- Claude's conversation view (⌘⇧G, lua/claude_draft/): false opens the view alone,
+-- true with the prompt beside it. Either way ⌘G shows or hides the prompt there, and
+-- a prompt that already holds text (Claude's box had some) is always shown.
+vim.g.claude_view_prompt = false
+
 -- Tie all on-save file fixes to LazyVim's autoformat toggle (<leader>uf / <leader>uF).
 -- When autoformat is off, files are written back with the same line endings and
 -- final newline they had on disk, and trailing whitespace is left alone.
