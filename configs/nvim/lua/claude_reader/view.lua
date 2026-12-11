@@ -113,8 +113,11 @@ function M.new(opts)
   vim.bo[buf].swapfile = false
   vim.bo[buf].modifiable = false
   -- Its own filetype, so the markdown LSP, linter and note keymaps stay out; markdown
-  -- treesitter takes it for markdown (init.lua) and render-markdown is attached to it
-  -- in plugins/claude-reader.lua.
+  -- treesitter takes it for markdown and render-markdown is attached to it in
+  -- plugins/claude-reader.lua. Registered here, before the filetype is set, and not
+  -- only in init.lua's setup: the view in Claude's Neovim (claude_draft) never runs
+  -- that, and render-markdown, finding no parser for the filetype, drew nothing.
+  vim.treesitter.language.register("markdown", "claudereader")
   vim.bo[buf].filetype = "claudereader"
   -- Treesitter's highlighting, which render-markdown leaves **bold** and `code` to.
   -- LazyVim starts it on FileType, but only once its treesitter setup has loaded:
