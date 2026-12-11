@@ -216,7 +216,8 @@ local function show_prompt()
 end
 
 -- Go to the prompt, the cursor at its end.
----@param insert? boolean start typing on a new line
+---@param insert? boolean true: start typing on a new line; false: stay in normal mode;
+---  nil: type only into an empty prompt
 function M.focus_prompt(insert)
   local win = show_prompt()
   api.nvim_set_current_win(win)
@@ -231,7 +232,7 @@ function M.focus_prompt(insert)
     api.nvim_buf_set_lines(M.buf, keep, -1, false, { "", "" })
   end
   api.nvim_win_set_cursor(win, { api.nvim_buf_line_count(M.buf), 0 })
-  if insert or empty() then
+  if insert or (insert == nil and empty()) then
     vim.cmd("startinsert!")
   else
     vim.cmd("normal! $")
@@ -417,7 +418,7 @@ function M.to_view()
   M.stand = stand_of_self()
   show_prompt()
   show_view()
-  M.focus_prompt()
+  M.focus_prompt(false) -- (⌘⇧G: in normal mode, to read or move about first)
   rex({ "focus", M.self })
   -- This pane grows into Claude's room a moment later.
   vim.defer_fn(M.resize, 150)
@@ -726,33 +727,43 @@ local function pane_gone()
   end
 end
 
--- Top lines and keys ----------------------------------------------------------------
+-- Status line -------------------------------------------------------------------------
 
--- What each window says on top: what it is and its keys, fewer when narrow.
-function M.winbar()
-  local win = vim.g.statusline_winid or 0
-  local buf = api.nvim_win_get_buf(win)
-  if buf == M.buf then
-    local width = api.nvim_win_get_width(win)
-    local asking = M.mode == "view" and M.V and M.V.state == "blocked"
-    local title = width < 70 and " 󰭹 Prompt" or " 󰭹 Prompt for Claude"
-    local keys
-    if asking then
-      return "%#Title#" .. title .. "%=%#WarningMsg# Claude is asking: ⌘⇧G to answer "
-    elseif M.mode == "view" then
-      keys = width < 50 and ":w send"
-        or width < 90 and ":w send · :q into Claude's box · ⌘G hide"
-        or ":w send · :q into Claude's box · :q! discard · ⌘G hide · ⌘⇧G back"
-    else
-      keys = width < 50 and ":w send"
-        or width < 90 and ":w send · :q into Claude's box · :q! discard"
-        or ":w send · :q into Claude's box · :q! discard · ⌘⇧G view"
-    end
-    return "%#Title#" .. title .. "%=%#Comment#" .. keys .. " "
-  elseif buf == view_buf() then
-    return M.V.winbar()
+-- In the view, where Claude is out of sight, the status line says what Claude is
+-- doing, and when it asks, how to answer (lualine, left of its right half).
+local function add_status()
+  local ok, lualine = pcall(require, "lualine")
+  if not ok then
+    return
   end
-  return ""
+  local cfg = lualine.get_config()
+  table.insert(cfg.sections.lualine_x, 1, {
+    function()
+      return M.V and M.V.status_text() or ""
+    end,
+    cond = function()
+      return M.mode == "view" and M.V ~= nil
+    end,
+    -- (Asked once at setup too, before there is a view.)
+    color = function()
+      return M.V and M.V.status_color() or nil
+    end,
+  })
+  lualine.setup(cfg)
+end
+
+local function status_line()
+  if package.loaded["lualine"] then
+    add_status()
+  else
+    api.nvim_create_autocmd("User", {
+      pattern = "VeryLazy",
+      once = true,
+      callback = function()
+        vim.schedule(add_status)
+      end,
+    })
+  end
 end
 
 -- The commands caught as the command line is left, so they run instead of Vim's.
@@ -838,7 +849,7 @@ function M.start()
   vim.bo[buf].buftype = "acwrite"
   vim.bo[buf].bufhidden = "hide"
   vim.bo[buf].swapfile = false
-  vim.o.winbar = "%{%v:lua.ClaudeDraft.winbar()%}"
+  status_line()
 
   for _, mode in ipairs({ "n", "i", "v" }) do
     vim.keymap.set(mode, "<C-g>", function()

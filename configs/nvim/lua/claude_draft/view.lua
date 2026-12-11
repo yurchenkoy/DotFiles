@@ -365,13 +365,19 @@ return function(M)
     end
   end
 
-  function V.winbar()
+  -- For the status line (ClaudeDraft's lualine part): Claude's state and the
+  -- conversation's name; while Claude asks, how to answer.
+  function V.status_text()
+    if V.state == "blocked" then
+      return "󰚩 Claude is asking · ⌘⇧G to answer"
+    end
     local label = LABEL[V.state or ""] or { "ClaudeReaderStatus", "…" }
-    local name = V.name and (" %#Comment#· " .. V.name:gsub("%%", "%%%%")) or ""
-    local empty = V.tr and "" or " %#Comment#· no conversation yet"
-    local keys = V.state == "blocked" and "%#WarningMsg# Claude is asking: ⌘⇧G to answer "
-      or "%#Comment#  q Claude · ⌘G prompt · gd link · t tools · ]] [[ prompts "
-    return ("%%#ClaudeReaderClaude# 󰚩 Claude %%#%s#%s%%<%s%s%%=%s"):format(label[1], label[2], name, empty, keys)
+    local name = V.name and (" · " .. V.name:gsub("%%", "%%%%")) or ""
+    return "󰚩 Claude " .. label[2] .. (V.tr and name or " · no conversation yet")
+  end
+
+  function V.status_color()
+    return V.state == "blocked" and "WarningMsg" or (LABEL[V.state or ""] or { "ClaudeReaderStatus" })[1]
   end
 
   return V
