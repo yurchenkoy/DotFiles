@@ -1,4 +1,4 @@
--- The reader buffer: a read-only markdown buffer (filetype `claudereader`) holding the
+-- Claude's view (lua/claude_draft/view.lua): a read-only markdown buffer (filetype `claudereader`) holding the
 -- conversation of the Claude session. It is a listed buffer, so it is gone back to
 -- like any file. It is only drawn while a window shows it; while hidden, updates are
 -- just remembered and drawn when it is shown again.
@@ -26,6 +26,30 @@ local AGAIN_MS = 200
 local ns = api.nvim_create_namespace("claude_reader")
 -- Marks the first line of every prompt, for ]] and [[.
 local ns_turns = api.nvim_create_namespace("claude_reader_turns")
+
+-- Default colours: colors/tokyo-dark-plus.lua sets its own. Who speaks, the tint under
+-- your own prompts, tool calls, and Claude's state (claude_draft's status line).
+local function highlights()
+  for name, link in pairs({
+    ClaudeReaderYou = "Title",
+    ClaudeReaderClaude = "Function",
+    ClaudeReaderMeta = "Comment",
+    ClaudeReaderPrompt = "CursorLine",
+    ClaudeReaderToolOk = "DiagnosticOk",
+    ClaudeReaderToolError = "DiagnosticError",
+    ClaudeReaderToolPending = "Comment",
+    ClaudeReaderStatus = "StatusLine",
+    ClaudeReaderStatusWorking = "ClaudeReaderClaude",
+    ClaudeReaderStatusWaiting = "DiagnosticWarn",
+  }) do
+    api.nvim_set_hl(0, name, { link = link, default = true })
+  end
+end
+highlights()
+api.nvim_create_autocmd(
+  "ColorScheme",
+  { group = api.nvim_create_augroup("claude_reader_colors", {}), callback = highlights }
+)
 
 ---@class claude_reader.View
 ---@field buf integer
@@ -113,19 +137,18 @@ function M.new(opts)
   vim.bo[buf].swapfile = false
   vim.bo[buf].modifiable = false
   -- Its own filetype, so the markdown LSP, linter and note keymaps stay out; markdown
-  -- treesitter takes it for markdown and render-markdown is attached to it in
-  -- plugins/claude-reader.lua. Registered here, before the filetype is set, and not
-  -- only in init.lua's setup: the view in Claude's Neovim (claude_draft) never runs
-  -- that, and render-markdown, finding no parser for the filetype, drew nothing.
+  -- treesitter takes it for markdown (registered before the filetype is set: else
+  -- render-markdown, attached to it in plugins/claude-reader.lua, finds no parser for
+  -- it and draws nothing).
   vim.treesitter.language.register("markdown", "claudereader")
   vim.bo[buf].filetype = "claudereader"
   -- Treesitter's highlighting, which render-markdown leaves **bold** and `code` to.
-  -- LazyVim starts it on FileType, but only once its treesitter setup has loaded:
-  -- under `nvim +Claude` (cvim) the reader is made before that, and would stay raw.
+  -- LazyVim starts it on FileType, but only once its treesitter setup has loaded,
+  -- which a view made early in a Neovim's start is ahead of.
   pcall(vim.treesitter.start, buf, "markdown")
   -- No smooth scrolling (Snacks.scroll): its animation fights the reader following
   -- the conversation's end, and <C-d>/<C-u> over the reader's virtual lines. (As
-  -- config/autocmds.lua says for markdown, which comes too late under cvim.)
+  -- config/autocmds.lua says, which can come too late in a Neovim's start.)
   vim.b[buf].snacks_scroll = false
   -- A buffer a Snacks picker may open its pick over: by itself it takes the window
   -- of a file for that, and with none on screen the Claude prompt's, which keeps

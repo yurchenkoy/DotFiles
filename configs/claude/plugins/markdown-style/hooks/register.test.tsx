@@ -153,7 +153,7 @@ describe('the gutter and your prompts', () => {
     await later.unmount()
   })
 
-  test('your own prompt is drawn on cvim’s tint, other rows as Claude Code draws them', async $ => {
+  test('your own prompt is drawn on the view’s tint, other rows as Claude Code draws them', async $ => {
     const row = (kind: 'composer' | 'task-notification') =>
       ({
         plugin: PLUGIN,
