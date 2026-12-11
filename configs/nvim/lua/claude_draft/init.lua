@@ -1,6 +1,8 @@
--- Claude's Neovim: one per plain `claude` in a Rex pane, opened by bin/claude-draft.
--- Two states:
+-- Claude's Neovim: one per plain `claude` in a Rex pane, started by bin/claude-draft
+-- on the first ⌘G or ⌘⇧G and kept until Claude quits. Three states:
 --
+--   * hidden: Claude alone on screen; this Neovim's pane runs out of sight
+--             (detached), with its buffers, until ⌘G or ⌘⇧G shows it again.
 --   * prompt: this Neovim is a pane beside Claude holding the prompt.
 --   * view:   this Neovim has Claude's place, holding the conversation (view.lua) and
 --             the prompt; Claude's pane runs out of sight (detached) until it is back.
@@ -10,17 +12,19 @@
 -- vim.g.claude_view_prompt (lua/config/options.lua); ⌘G shows or hides it there.
 --
 -- The prompt's text lives in the prompt buffer while this Neovim runs; closing the
--- prompt on purpose puts it into Claude's prompt box, :q! and the like throw it away,
--- and so does closing this pane from Rex. :w sends the prompt as a message (paste and
--- Enter) and keeps the prompt open. When Claude quits, this Neovim closes with the
--- text on the clipboard.
+-- prompt on purpose puts it into Claude's prompt box and hides this Neovim, :q! and
+-- the like throw it away. :w sends the prompt as a message (paste and Enter) and keeps
+-- the prompt open. Closing this pane from Rex ends this Neovim and throws the prompt
+-- away; when Claude quits, this Neovim ends with the text on the clipboard.
 --
 -- Loaded with dofile() by bin/claude-draft, not from the runtimepath, so a worktree
 -- runs its own copy; ClaudeDraft is the global the script calls through the socket.
 
 local api = vim.api
 
-local M = { mode = "prompt" } -- "view" while the view has Claude's place
+-- mode: "hidden", "prompt" or "view". It starts hidden: bin/claude-draft makes its pane
+-- out of sight, and take() shows it once it is drawn.
+local M = { mode = "hidden" }
 
 local function notify(msg, level)
   vim.notify(msg, level or vim.log.levels.INFO, { title = "Claude" })
@@ -36,10 +40,20 @@ local function rex(args, stdin)
 end
 M.rex = rex
 
+-- The Rex session Claude's pane is in (bin/claude-draft passes it; asked otherwise).
+---@return string?
+local function session_id()
+  if not M.session then
+    local r = rex({ "block", "inspect", M.pane })
+    M.session = r.code == 0 and r.stdout:match("\nsession: (%S+)") or r.stdout:match("^session: (%S+)") or nil
+  end
+  return M.session
+end
+
 -- Call a method of the Rex session Claude's pane is in.
 ---@return table? result, string? err
 local function session_call(method, args)
-  args.session_id = M.session
+  args.session_id = session_id()
   local r = rex({ "api", "call", "-s", M.pane, method, vim.json.encode(args) })
   if r.code ~= 0 then
     return nil, vim.trim(r.stderr ~= "" and r.stderr or r.stdout)
@@ -77,6 +91,18 @@ end
 
 local function win_of(buf)
   return buf and wins_of(buf)[1]
+end
+
+-- Whether a window of this tab can be closed: more than one that is not floating (a
+-- notification's float is a window too, and the last of the others cannot close).
+local function can_close_one()
+  local n = 0
+  for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
+    if api.nvim_win_get_config(win).relative == "" then
+      n = n + 1
+    end
+  end
+  return n > 1
 end
 
 local function view_buf()
@@ -255,7 +281,7 @@ end
 -- Hide the prompt's windows; its text stays in the buffer.
 local function hide_prompt()
   for _, win in ipairs(wins_of(M.buf)) do
-    if #api.nvim_tabpage_list_wins(0) > 1 then
+    if can_close_one() then
       api.nvim_win_close(win, true)
     elseif view_buf() then
       api.nvim_win_set_buf(win, view_buf())
@@ -397,6 +423,20 @@ local function show_view()
   V.shown()
 end
 
+-- The width of Claude's pane, in columns (0 when Rex does not say).
+---@return integer
+local function claude_columns()
+  local r = rex({ "block", "call", "-b", M.pane, "size" })
+  return r.code == 0 and tonumber(r.stdout:match('"columns":(%d+)')) or 0
+end
+
+-- Wide enough for two panes side by side: the line this Neovim's pane goes right of
+-- Claude instead of below by, and the view gets the prompt beside it by.
+---@param columns integer
+local function is_wide(columns)
+  return columns >= (tonumber(vim.env.CLAUDE_DRAFT_WIDE) or 160)
+end
+
 -- The room the view will have, in columns: this pane's, plus Claude's when the two
 -- stand side by side. Measured before Claude is moved aside.
 ---@return integer
@@ -404,9 +444,29 @@ local function view_columns()
   if M.place.dir == "vertical" then
     return vim.o.columns
   end
-  local r = rex({ "block", "call", "-b", M.pane, "size" })
-  local claude = r.code == 0 and tonumber(r.stdout:match('"columns":(%d+)')) or 0
-  return vim.o.columns + claude
+  return vim.o.columns + claude_columns()
+end
+
+-- This pane, hidden, on screen again beside Claude: right of it when columns (Claude's
+-- width) is wide, below otherwise, each with half the room. Not focused yet.
+---@param columns integer
+---@return boolean ok
+local function place_beside_claude(columns)
+  local dir = is_wide(columns) and "horizontal" or "vertical"
+  local _, err = session_call(
+    "session.move_block",
+    { block_id = M.self, anchor_block_id = M.pane, direction = dir, side = "after", ratio = 0.5 }
+  )
+  if err then
+    notify("Could not show Claude's Neovim: " .. err, vim.log.levels.ERROR)
+    return false
+  end
+  M.place = { dir = dir, side = "before", ratio = 0.5 } -- (Claude's side of the split)
+  M.mode = "prompt"
+  if M.V then
+    M.V.resume()
+  end
+  return true
 end
 
 -- Whether the view opens with the prompt beside it, by vim.g.claude_view_prompt:
@@ -425,13 +485,24 @@ end
 -- The view takes Claude's place; Claude keeps running out of sight. The prompt is
 -- beside it when view_with_prompt() says so, or when it holds text (the text of
 -- Claude's box comes along); otherwise the view is alone and ⌘G shows the prompt.
+-- From hidden, this pane goes beside Claude and Claude aside straight after, so the
+-- view comes in one step and Claude's whole room is the view's.
 function M.to_view()
   if M.mode == "view" then
     return
   end
-  M.place = place_of_claude()
-  local with_prompt = view_with_prompt(view_columns())
-  if not M.session then
+  local columns
+  if M.mode == "hidden" then
+    columns = claude_columns() -- (Claude alone: the room the view will have)
+    if not place_beside_claude(columns) then
+      return
+    end
+  else
+    M.place = place_of_claude()
+    columns = view_columns()
+  end
+  local with_prompt = view_with_prompt(columns)
+  if not session_id() then
     notify("Rex does not answer; Claude stays", vim.log.levels.ERROR)
     return
   end
@@ -461,8 +532,9 @@ end
 -- already gone (closed from Rex while the view was up), beside a block that was in
 -- its window then; when it was alone there, in a tab of its own (a new window needs
 -- a block of its own, so a stand-in is made and closed again).
+---@param quiet? boolean leave the focus (this pane is about to hide, which moves it)
 ---@return boolean
-local function bring_back()
+local function bring_back(quiet)
   local function move(anchor, p)
     p = p or M.place
     return not select(
@@ -503,7 +575,9 @@ local function bring_back()
   if M.V then
     M.V.report(nil) -- Claude shows its own state again
   end
-  rex({ "focus", M.pane })
+  if not quiet then
+    rex({ "focus", M.pane })
+  end
   return true
 end
 M.bring_back = bring_back
@@ -519,36 +593,78 @@ local function changed_files()
   return names
 end
 
--- Back to native: Claude in its place, the prompt's text into its box (or thrown
--- away), and this Neovim closes. While Claude asks a question the text cannot go:
--- Claude comes back and this Neovim stays beside it as the prompt pane.
----@param how "keep"|"discard"
----@param force? boolean over changed files too
-function M.to_native(how, force)
-  if M.mode ~= "view" then
-    return
+-- Out of sight until the next ⌘G or ⌘⇧G: this pane detached (Claude must be in place
+-- beside it), its windows back to the prompt pane's, the view's polling stopped.
+-- Files stay open, changed ones too, and are named. Without a Claude process to watch
+-- (nothing would end this Neovim later) it quits instead, as it always did.
+local function hide()
+  if M.mode == "hidden" then
+    return true
+  end
+  if not M.claude_pid then
+    return quit()
+  end
+  local _, err = session_call("session.detach_block", { block_id = M.self })
+  if err then
+    notify("Could not hide Claude's Neovim: " .. err, vim.log.levels.ERROR)
+    return false
+  end
+  M.mode = "hidden"
+  rex({ "focus", M.pane })
+  if M.V then
+    M.V.pause()
+  end
+  for _, win in ipairs(wins_of(view_buf())) do -- (out of sight by now)
+    if can_close_one() then
+      api.nvim_win_close(win, true)
+    end
   end
   local changed = changed_files()
-  if #changed > 0 and not force then
-    notify(
-      "Changed files are open here: " .. table.concat(changed, ", ") .. ". Write them, or :qa!",
-      vim.log.levels.WARN
-    )
-    return
+  if #changed > 0 then
+    vim.schedule(function()
+      notify("Changed files stay open in Claude's Neovim: " .. table.concat(changed, ", "), vim.log.levels.WARN)
+    end)
   end
-  if not bring_back() then
+  return true
+end
+
+-- Hidden: on screen beside Claude again, as the prompt pane.
+---@return boolean ok
+local function unhide()
+  return M.mode ~= "hidden" or place_beside_claude(claude_columns())
+end
+
+-- Back to native: Claude in its place, this Neovim hidden straight after (one step on
+-- screen), then the prompt's text into Claude's box (or thrown away). While Claude
+-- asks a question the text cannot go: Claude comes back and this Neovim stays beside
+-- it as the prompt pane.
+---@param how "keep"|"discard"
+function M.to_native(how)
+  if M.mode ~= "view" then
     return
   end
   if how == "discard" then
     clear()
   end
-  if put_back() then
-    quit(force)
+  local asking = not empty() and M.claude_state() == "blocked"
+  if not bring_back(not asking) then
     return
   end
-  -- (Asking: the prompt stays, beside Claude.)
+  if not asking then
+    if not M.claude_pid then
+      put_back() -- (hide() quits then: the text goes first)
+    end
+    if hide() then
+      put_back()
+      return
+    end
+  end
+  if asking then
+    notify(ASKING, vim.log.levels.WARN)
+  end
+  -- (The prompt stays, beside Claude.)
   for _, win in ipairs(wins_of(view_buf())) do
-    if #api.nvim_tabpage_list_wins(0) > 1 then
+    if can_close_one() then
       api.nvim_win_close(win, true)
     end
   end
@@ -556,7 +672,7 @@ function M.to_native(how, force)
 end
 
 -- :q on the prompt, or :q! with how "discard". Beside Claude: back to Claude, and
--- this Neovim closes. In the view: the prompt's window goes, the view stays.
+-- this Neovim hides. In the view: the prompt's window goes, the view stays.
 ---@param how "keep"|"discard"
 function M.close_prompt(how)
   if how == "discard" then
@@ -572,8 +688,7 @@ function M.close_prompt(how)
       api.nvim_set_current_win(view)
     end
   else
-    rex({ "focus", M.pane })
-    quit()
+    hide()
   end
 end
 
@@ -585,16 +700,17 @@ function M.send_and_close()
   if M.mode == "view" then
     M.to_native("keep")
   else
-    rex({ "focus", M.pane })
-    quit()
+    hide()
   end
 end
 
 -- ⌘G (and Ctrl+G here). Beside Claude: back to Claude, the text into its box. In the
--- view: hide the prompt (text kept), or show it.
+-- view: hide the prompt (text kept), or show it. Hidden: the prompt pane again.
 ---@return "ok"
 function M.prompt_key()
-  if M.mode ~= "view" then
+  if M.mode == "hidden" then
+    return M.take()
+  elseif M.mode ~= "view" then
     M.close_prompt("keep")
   elseif win_of(M.buf) then
     hide_prompt()
@@ -652,7 +768,7 @@ function M.take(how)
   end
   if how == "view" and M.mode ~= "view" then
     M.to_view()
-  else
+  elseif unhide() then
     M.focus_prompt()
     rex({ "focus", M.self })
   end
@@ -871,6 +987,7 @@ function M.start()
     end
   end
   M.self = vim.env.REX_BLOCK
+  M.session = vim.env.CLAUDE_DRAFT_SESSION ~= "" and vim.env.CLAUDE_DRAFT_SESSION or nil
   M.buf = api.nvim_get_current_buf()
   local buf = M.buf
   local id = M.pane:gsub("^block:", "")
@@ -919,7 +1036,8 @@ function M.start()
       vim.bo[buf].modified = false
     end,
   })
-  -- The prompt deleted (Space b d): as :q on it.
+  -- The prompt deleted (Space b d): as :q on it. The buffer stays this Neovim's prompt
+  -- (listed and loaded again) for as long as it runs.
   api.nvim_create_autocmd("BufDelete", {
     group = group,
     buffer = buf,
@@ -928,16 +1046,15 @@ function M.start()
         return
       end
       local kept = put_back()
-      if M.mode ~= "view" then
-        vim.schedule(function()
-          quit()
-        end)
-      elseif not kept then
-        vim.schedule(function()
-          vim.bo[buf].buflisted = true
+      vim.schedule(function()
+        vim.fn.bufload(buf)
+        vim.bo[buf].buflisted = true
+        if M.mode ~= "view" then
+          hide()
+        elseif not kept then
           M.focus_prompt()
-        end)
-      end
+        end
+      end)
     end,
   })
   api.nvim_create_autocmd("CmdlineLeave", {
@@ -995,8 +1112,8 @@ function M.start()
   })
 
   os.remove(M.run .. "/" .. id .. ".starting")
+  watch_claude() -- (first: hiding needs the Claude process it finds)
   M.take(vim.env.CLAUDE_DRAFT_START == "view" and "view" or nil)
-  watch_claude()
 end
 
 return M

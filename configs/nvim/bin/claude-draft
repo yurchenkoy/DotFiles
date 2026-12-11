@@ -4,9 +4,10 @@
 #
 #   claude-draft FILE          (Claude's Ctrl+G) The text of the prompt box, which
 #                              Claude hands over in FILE, moves to the prompt in a
-#                              Neovim beside Claude's pane (one per Claude pane, reused
-#                              while it is open); FILE is emptied and this returns at
-#                              once, so Claude's box is empty and Claude stays usable.
+#                              Neovim beside Claude's pane (one per Claude pane, started
+#                              the first time and kept, hidden in between, until Claude
+#                              quits); FILE is emptied and this returns at once, so
+#                              Claude's box is empty and Claude stays usable.
 #   claude-draft --prompt BLOCK
 #                              (⌘G) BLOCK is Claude's pane or its Neovim. From Claude:
 #                              Claude's own Ctrl+G, so the box text comes along. From
@@ -200,17 +201,27 @@ else
   [ -d "$cwd" ] || cwd=$HOME
 fi
 
-# Beside Claude: right when its pane is wide, below when it is narrow.
-cols=$(rex block call -b "$pane" size 2>/dev/null | sed -n 's/.*"columns":\([0-9]*\).*/\1/p')
-if [ "${cols:-0}" -ge "${CLAUDE_DRAFT_WIDE:-160}" ]; then dir=right; else dir=below; fi
+session=$(rex block inspect "$pane" 2>/dev/null | sed -n 's/^session: //p')
+[ -n "$session" ] || give_back
 
+# The Neovim starts in a pane out of sight (detached) and, once it has drawn, places
+# itself: beside Claude (right when Claude's pane is wide, below when narrow), or for
+# the view in Claude's place. It stays until Claude quits; back to native hides it.
 # The prompt is a buffer named Prompt.md (in the buffer line); nothing is written.
+js() { # $1 as a JSON string
+  printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"
+}
 mkdir -p -- "$run/$id"
 touch -- "$starting"
-rex split -b "$pane" --split "$dir" --cwd "$cwd" --label prompt -- \
-  env CLAUDE_DRAFT_PANE="$pane" CLAUDE_DRAFT_RUN="$run" CLAUDE_DRAFT_LUA="$here/lua/claude_draft/init.lua" \
-  CLAUDE_DRAFT_START="$how" \
-  nvim -n --listen "$sock" -c 'lua dofile(vim.env.CLAUDE_DRAFT_LUA).start()' -- "$run/$id/Prompt.md" \
+command=
+for word in env "CLAUDE_DRAFT_PANE=$pane" "CLAUDE_DRAFT_RUN=$run" \
+  "CLAUDE_DRAFT_LUA=$here/lua/claude_draft/init.lua" "CLAUDE_DRAFT_START=$how" \
+  "CLAUDE_DRAFT_SESSION=$session" "CLAUDE_DRAFT_WIDE=${CLAUDE_DRAFT_WIDE:-160}" \
+  nvim -n --listen "$sock" -c 'lua dofile(vim.env.CLAUDE_DRAFT_LUA).start()' -- "$run/$id/Prompt.md"; do
+  command=${command:+$command,}$(js "$word")
+done
+rex api call -s "$pane" session.new_block \
+  "{\"session_id\":$(js "$session"),\"flavor\":\"com.superlogical.terminal.shell\",\"label\":\"prompt\",\"options\":{\"command\":[$command],\"cwd\":$(js "$cwd")}}" \
   >/dev/null 2>&1 || {
   rm -f -- "$starting"
   give_back
