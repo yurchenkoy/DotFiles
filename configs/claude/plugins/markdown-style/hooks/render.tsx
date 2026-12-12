@@ -1,4 +1,4 @@
-import type { ElementTable, RenderElement } from 'claude-code'
+import type { ElementTable, RenderElement, RenderSurface } from 'claude-code'
 
 import { cellWidth, parseInline } from './markdown'
 import type { Align, Block, ListItem, Span } from './markdown'
@@ -6,6 +6,8 @@ import {
   bullets,
   calloutColor,
   callouts,
+  codeLayout,
+  copyIcon,
   languageIcon,
   linkIcon,
   palette,
@@ -18,8 +20,70 @@ import {
 type T = ElementTable<'terminal'>
 
 // What the drawing knows besides the blocks: the element table and the columns it
-// has (the transcript's width less the reply's two-column gutter).
-export type Ctx = { t: T; width: number }
+// has (the transcript's width less the reply's two-column gutter, less any list
+// markers). `columns`, the transcript's whole width, is given where code blocks
+// are drawn flush in column 1 (codeLayout.flush). `copy` puts a block's source on
+// the clipboard; given, each block has a copy label, keyed by `keys`, a count
+// shared by one drawing.
+export type Ctx = {
+  t: T
+  width: number
+  columns?: number
+  copy?: (source: string, surface: RenderSurface) => Promise<unknown>
+  keys?: { n: number }
+}
+
+// What a run of blocks draws to: rows to be placed under the current indent (`el`),
+// or rows already laid out from column 1 (`out`: a flush code block, or the empty
+// row before a spaced list item), which every indent passes up untouched.
+type Seg = { el: RenderElement } | { out: RenderElement; gap?: true }
+
+const drawn = (seg: Seg): RenderElement => ('el' in seg ? seg.el : seg.out)
+
+// Places segments beside a gutter of `gutter` columns: each run of `el` rows in a
+// row with the gutter, whose mark (`mark(true)`) only the first run carries. A
+// mark with nothing of its own beside it (an empty item, an item opening with a
+// flush code block) gets a row to itself.
+function beside(ctx: Ctx, segs: Seg[], gutter: number, mark: (first: boolean) => RenderElement | null): Seg[] {
+  const { Box } = ctx.t
+  const out: Seg[] = []
+  let run: RenderElement[] = []
+  let first = true
+  const close = (force = false) => {
+    if (run.length === 0 && !(force && first && mark(true) !== null)) return
+    out.push({
+      el: (
+        <Box flexDirection="row">
+          <Box width={gutter} flexShrink={0}>
+            {mark(first)}
+          </Box>
+          <Box flexDirection="column" flexGrow={1} flexShrink={1}>
+            {run}
+          </Box>
+        </Box>
+      ),
+    })
+    first = false
+    run = []
+  }
+  for (const seg of segs) {
+    if ('el' in seg) run.push(seg.el)
+    else {
+      close(!seg.gap)
+      out.push(seg)
+    }
+  }
+  close(true)
+  return out
+}
+
+// A reply: its blocks beside the reply's gutter, Claude Code's `⏺` on the first
+// block of a reply, flush code blocks in column 1.
+export function reply(ctx: Ctx, list: Block[], gutter: number, bullet: boolean): RenderElement[] {
+  const { Text } = ctx.t
+  const mark = (first: boolean) => (bullet && first ? <Text color="text">⏺</Text> : null)
+  return beside(ctx, segments(ctx, list, 0), gutter, mark).map(drawn)
+}
 
 // ---------------------------------------------------------------------------
 // Inline runs
@@ -82,9 +146,23 @@ export function runs(ctx: Ctx, spans: Span[], color?: string): RenderElement[] {
 // ---------------------------------------------------------------------------
 // Blocks
 
+// Blocks as segments: a flush code block (where `columns` is given) passes up to
+// column 1, a list places its items' segments beside its markers, anything else is
+// a row at the current indent.
+function segments(ctx: Ctx, list: Block[], depth: number): Seg[] {
+  const out: Seg[] = []
+  for (const block of list) {
+    if (block.kind === 'code' && ctx.columns !== undefined)
+      out.push({ out: codeBlock({ ...ctx, width: ctx.columns }, block.language, block.source) })
+    else if (block.kind === 'list') out.push(...listSegments(ctx, block.ordered, block.items, depth))
+    else out.push({ el: one(ctx, block, depth) })
+  }
+  return out
+}
+
 export function blocks(ctx: Ctx, list: Block[], depth = 0): RenderElement {
   const { Box } = ctx.t
-  return <Box flexDirection="column">{list.map(block => one(ctx, block, depth))}</Box>
+  return <Box flexDirection="column">{segments(ctx, list, depth).map(drawn)}</Box>
 }
 
 function one(ctx: Ctx, block: Block, depth: number): RenderElement {
@@ -103,7 +181,7 @@ function one(ctx: Ctx, block: Block, depth: number): RenderElement {
     case 'quote':
       return quote(ctx, block.lines, block.callout)
     case 'list':
-      return list(ctx, block.ordered, block.items, depth)
+      return blocks(ctx, [block], depth)
     case 'table':
       return table(ctx, block.header, block.align, block.rows) ?? <Markdown text={block.source} />
   }
@@ -124,36 +202,68 @@ function heading(ctx: Ctx, level: number, text: string): RenderElement {
   )
 }
 
+const COPY = copyIcon + ' copy'
+
 // A fenced block as render-markdown draws it with LazyVim's options (style full,
-// width block, right_pad 1): the language's icon and name on the fence row, the
-// code highlighted, as wide as its longest line.
+// width block, right_pad 1): one tinted block (codeLayout.width), the language's
+// icon and name on the fence row with the copy label at its right, the code
+// highlighted.
+//
+// What keeps it pastable (measured 2026-12-12 by selecting with the mouse in
+// Claude Code's fullscreen view): the tint is the Box's own fill, which a copy
+// leaves out, so no line gains trailing spaces; and a line wider than the block is
+// drawn as Text, whose wrapped rows a copy joins back, where a Code element's
+// wrapping puts a line break into the copy. Otherwise one Code for the whole
+// source, so highlighting that spans lines (a string, a heredoc) stays right.
 export function codeBlock(ctx: Ctx, language: string, source: string): RenderElement {
-  const { Box, Text, Code } = ctx.t
+  const { Box, Text, Code, Button } = ctx.t
   const icon = languageIcon(language)
-  const label = language === '' ? '' : `${icon.glyph} ${language}`
   const lang = language === '' ? undefined : language
-  // Ragged right edge: each line is tinted only as far as its own text, so a
-  // selection copies no padding (a space after a trailing backslash breaks a shell
-  // continuation).
-  return (
-    <Box flexDirection="column" alignItems="flex-start">
-      <Box backgroundColor={palette.codeBg}>
-        <Text backgroundColor={palette.codeBg}>
-          {label === '' ? ' ' : <Text color={icon.color}>{icon.glyph + ' '}</Text>}
-          {label === '' ? '' : <Text color={palette.codeLabel}>{language}</Text>}
-        </Text>
+  const lines = source.split('\n')
+  const room = Math.max(1, ctx.width)
+  const widest = Math.max(0, ...lines.map(line => cellWidth(line)))
+  const copy = ctx.copy
+  const key = ctx.keys === undefined ? undefined : `code:${(ctx.keys.n += 1)}`
+  const name = language === '' ? 0 : cellWidth(icon.glyph) + 1 + cellWidth(language)
+  // The Button keeps one column at its left for the pointer's bar; two more apart
+  // from the name.
+  const labelWidth = name + (copy && key ? 3 + cellWidth(COPY) : 0)
+  const width = codeLayout.width === 'full' ? room : Math.min(room, Math.max(widest + 1, labelWidth))
+  const label =
+    labelWidth === 0 ? null : (
+      <Box flexDirection="row" backgroundColor={palette.codeBg}>
+        {name === 0 ? null : (
+          <Text backgroundColor={palette.codeBg}>
+            <Text color={icon.color}>{icon.glyph + ' '}</Text>
+            <Text color={palette.codeLabel}>{language}</Text>
+          </Text>
+        )}
+        <Box flexGrow={1} />
+        {copy && key ? (
+          <Button key={key} plain dimColor onPress={press => copy(source, press.surface)}>
+            {COPY}
+          </Button>
+        ) : null}
       </Box>
-      {source.split('\n').map(line =>
+    )
+  const body =
+    widest <= width ? (
+      <Code source={source} language={lang} />
+    ) : (
+      lines.map(line =>
         line === '' ? (
           <Text> </Text>
+        ) : cellWidth(line) <= width ? (
+          <Code source={line} language={lang} />
         ) : (
-          <Box flexDirection="row">
-            <Box backgroundColor={palette.codeBg} width={cellWidth(line)} flexShrink={1}>
-              <Code source={line} language={lang} />
-            </Box>
-          </Box>
+          <Text backgroundColor={palette.codeBg}>{line}</Text>
         ),
-      )}
+      )
+    )
+  return (
+    <Box flexDirection="column" width={width} flexShrink={0} backgroundColor={palette.codeBg}>
+      {label}
+      {body}
     </Box>
   )
 }
@@ -208,40 +318,32 @@ function quote(ctx: Ctx, lines: string[], callout?: { key: string; title: string
 // A list: render-markdown's bullet for the nesting level (● ○ ◆ ◇) in place of
 // `-`, `*` or `+`, numbers as written, a checkbox shown as typed (the owner keeps
 // render-markdown's checkbox drawing off) in the list colour.
-function list(ctx: Ctx, ordered: boolean, items: ListItem[], depth: number): RenderElement {
+function listSegments(ctx: Ctx, ordered: boolean, items: ListItem[], depth: number): Seg[] {
   const { Box, Text } = ctx.t
   const markers = items.map(item => (ordered ? item.marker : bullets[depth % bullets.length]))
   const markerWidth = Math.max(...markers.map(m => cellWidth(m ?? ''))) + 1
   const inner: Ctx = { ...ctx, width: Math.max(1, ctx.width - markerWidth) }
-  return (
-    <Box flexDirection="column">
-      {items.map((item, n) => {
-        const [first, ...rest] = item.blocks
-        const leadIsParagraph = first?.kind === 'paragraph'
-        const lead =
-          first?.kind === 'paragraph' ? (
-            <Text>
-              {item.checkbox === undefined ? '' : <Text color={palette.checkbox}>{item.checkbox + ' '}</Text>}
-              {runs(inner, parseInline(first.text))}
-            </Text>
-          ) : item.checkbox !== undefined ? (
-            <Text color={palette.checkbox}>{item.checkbox}</Text>
-          ) : null
-        const body = leadIsParagraph ? rest : item.blocks
-        return (
-          <Box flexDirection="row" marginTop={item.spaced ? 1 : 0}>
-            <Box width={markerWidth} flexShrink={0}>
-              <Text color={palette.bullet}>{markers[n]}</Text>
-            </Box>
-            <Box flexDirection="column" flexGrow={1} flexShrink={1}>
-              {lead}
-              {body.length > 0 ? blocks(inner, body, depth + 1) : null}
-            </Box>
-          </Box>
-        )
-      })}
-    </Box>
-  )
+  const out: Seg[] = []
+  items.forEach((item, n) => {
+    const [first, ...rest] = item.blocks
+    const leadIsParagraph = first?.kind === 'paragraph'
+    const lead =
+      first?.kind === 'paragraph' ? (
+        <Text>
+          {item.checkbox === undefined ? '' : <Text color={palette.checkbox}>{item.checkbox + ' '}</Text>}
+          {runs(inner, parseInline(first.text))}
+        </Text>
+      ) : item.checkbox !== undefined ? (
+        <Text color={palette.checkbox}>{item.checkbox}</Text>
+      ) : null
+    const body = leadIsParagraph ? rest : item.blocks
+    const segs: Seg[] = lead === null ? [] : [{ el: lead }]
+    segs.push(...segments(inner, body, depth + 1))
+    if (item.spaced) out.push({ out: <Box height={1} />, gap: true })
+    const mark = (isFirst: boolean) => (isFirst ? <Text color={palette.bullet}>{markers[n]}</Text> : null)
+    out.push(...beside(ctx, segs, markerWidth, mark))
+  })
+  return out
 }
 
 function pad(text: string, width: number, align: Align): [string, string] {

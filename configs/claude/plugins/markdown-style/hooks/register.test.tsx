@@ -171,3 +171,56 @@ describe('the gutter and your prompts', () => {
     await other.unmount()
   })
 })
+
+describe('code blocks you can paste', () => {
+  const fence = (language: string, source: string) => '```' + language + '\n' + source + '\n```'
+
+  test('a block sits in column 1, out of the reply’s indent and a list’s', async $ => {
+    const text = `Run:\n\n${fence('bash', 'ls -la')}\n\n1. then\n\n   ${fence('', 'git status')}`
+    const ui = await $.ui.mount({ ...message(text), surface: 'terminal' })
+    const rows = await ui.findAll({ type: 'Box', text: /ls -la/ })
+    // No Box holding the code is a row with a gutter beside it.
+    expect(rows.some(b => b.props.flexDirection === 'row' && b.text.includes('⏺'))).toBe(false)
+    const nested = await ui.findAll({ type: 'Box', text: /git status/ })
+    expect(nested.some(b => b.props.flexDirection === 'row' && /^1\./.test(b.text))).toBe(false)
+    expect(await ui.find({ type: 'Text', text: /^then$/ })).toBeDefined()
+    await ui.unmount()
+  })
+
+  test('the tint is the block’s own fill, as wide as its longest line plus one', async $ => {
+    const line = `    return '${'x'.repeat(30)}'`
+    const ui = await $.ui.mount({ ...message(fence('python', `def f():\n${line}`)), surface: 'terminal' })
+    const block = (await ui.findAll({ type: 'Box', text: /return/ })).find(b => b.props.backgroundColor === palette.codeBg)
+    expect(block?.props.width).toBe(cellWidth(line) + 1)
+    expect(await ui.find({ type: 'Code', text: `def f():\n${line}` })).toBeDefined()
+    await ui.unmount()
+  })
+
+  test('a bare fence gets the copy label, not a lone tinted cell', async $ => {
+    const ui = await $.ui.mount({ ...message(fence('', 'git log --oneline -3')), surface: 'terminal' })
+    const button = await ui.find({ type: 'Button', key: 'code:1' })
+    expect(button?.text).toContain('copy')
+    await ui.unmount()
+  })
+
+  test('the copy label puts the source on the clipboard as written', async ($, on) => {
+    const copied: string[] = []
+    on('ui.copy', (_$, e) => {
+      copied.push(e.text)
+      return { value: { isCopied: true } }
+    })
+    const source = 'docker run --rm \\\n  -v "$PWD":/w \\\n  alpine ls'
+    const ui = await $.ui.mount({ ...message(`Two:\n\n${fence('sh', 'echo one')}\n\n${fence('bash', source)}`), surface: 'terminal' })
+    await ui.press({ key: 'code:2' })
+    expect(copied).toEqual([source])
+    await ui.unmount()
+  })
+
+  test('a line wider than the room is Text, which a copy joins back, the rest stays highlighted', async $ => {
+    const long = 'echo ' + 'x'.repeat(120)
+    const ui = await $.ui.mount({ ...message(fence('zsh', `${long}\nprint done`), 80), surface: 'terminal' })
+    expect(await ui.find({ type: 'Text', text: long })).toBeDefined()
+    expect(await ui.find({ type: 'Code', text: 'print done' })).toBeDefined()
+    await ui.unmount()
+  })
+})
