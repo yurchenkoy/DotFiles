@@ -56,6 +56,18 @@ export const palette = {
   },
 } as const
 
+// How a fenced block is laid out. Measured 2026-12-12 in Claude Code 2.1.346 by
+// selecting with the mouse: a Box's background fill is never copied, but every
+// column left of the text is, as spaces. The copy label copies the source as
+// written in every layout.
+//   flush   true: the block starts in column 1, out of the reply's indent and any
+//           list's, so a selection holds the code as written. false: in place,
+//           and every selected line after the first carries the indent.
+//   width   'block': the tint as wide as the longest line plus one (render-markdown's
+//           `width = 'block'`); 'full': across the whole width. Either copies clean.
+export const codeLayout: { flush: boolean; width: 'block' | 'full' } = { flush: true, width: 'block' }
+export const copyIcon = '\u{f018f}'
+
 // render-markdown defaults (settings.lua): bullets per nesting level, the quote
 // bar, the table border, the rule character. Written as escapes: they are Nerd
 // Font glyphs, which many editors and viewers draw as blanks.
