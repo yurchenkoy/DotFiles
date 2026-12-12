@@ -1,9 +1,10 @@
-import type { Register } from 'claude-code'
+import type { Register, RenderSurface } from 'claude-code'
 
 import { parseBlocks } from './markdown'
 import type { Block } from './markdown'
-import { blocks, codeBlock } from './render'
-import { palette } from './palette'
+import type { Ctx } from './render'
+import { codeBlock, reply } from './render'
+import { codeLayout, palette } from './palette'
 
 // Claude's replies drawn as the owner's Neovim draws markdown (render-markdown.nvim
 // with the tokyo-dark-plus theme), in the terminal. Other surfaces keep their own
@@ -29,20 +30,32 @@ function parse(text: string): Block[] {
   return found
 }
 
+const lines = (source: string) => {
+  const n = source.split('\n').length
+  return n === 1 ? '1 line' : `${n} lines`
+}
+
 export const register: Register = on => {
   on('ui.render', { component: 'AssistantMessage' }, ($, e, next) => {
     if (e.surface !== 'terminal' || e.props.isSummary) return next(e)
     const t = $.ui.resolve(e)
-    const { Box, Text } = t
-    const width = Math.max(10, (e.viewport?.columns ?? 80) - GUTTER)
+    const { Box } = t
+    const columns = Math.max(10, e.viewport?.columns ?? 80)
+    // The copy label puts the source on the clipboard as /copy does, and says so.
+    const copy = async (source: string, surface: RenderSurface) => {
+      const result = await $.ui.copy({ text: source, surface })
+      $.ui.toast(result.isCopied ? `Copied ${lines(source)}` : `Not copied: ${result.reason}`)
+    }
+    const ctx: Ctx = {
+      t,
+      width: Math.max(10, columns - GUTTER),
+      columns: codeLayout.flush ? columns : undefined,
+      copy,
+      keys: { n: 0 },
+    }
     return (
-      <Box flexDirection="row" marginTop={1}>
-        <Box width={GUTTER} flexShrink={0}>
-          <Text color="text">{e.props.isFirstOfReply ? '⏺' : ' '}</Text>
-        </Box>
-        <Box flexDirection="column" flexGrow={1} flexShrink={1}>
-          {blocks({ t, width }, parse(e.props.text))}
-        </Box>
+      <Box flexDirection="column" marginTop={1}>
+        {reply(ctx, parse(e.props.text), GUTTER, e.props.isFirstOfReply)}
       </Box>
     )
   })
