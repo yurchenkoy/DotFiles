@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# clip-menu — clipboard history picker: cliphist + fuzzel. Bound to Caps+V.
+# clip-menu — clipboard history picker: cliphist + fuzzel. Bound to Caps+'.
 #   Return             copy the entry back to the clipboard (paste it yourself)
 #   Shift+Delete       remove the highlighted entry, menu stays open
 #   Ctrl+Shift+Delete  clear the whole history (asks first)

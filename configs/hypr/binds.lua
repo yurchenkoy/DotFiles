@@ -150,9 +150,9 @@ local bin = home .. "/.local/bin/"
 hl.bind(hyper .. " + Escape", hl.dsp.exec_cmd("pidof hyprlock || hyprlock"), { desc = "Lock screen" })
 hl.bind("SUPER + SHIFT + Q", hl.dsp.exec_cmd("pidof hyprlock || hyprlock"), { desc = "Lock screen" })
 
--- Clipboard history (cliphist + fuzzel); colour picker: click a pixel, lowercase hex
--- goes to the clipboard and a notification shows it.
-hl.bind(hyper .. " + V", hl.dsp.exec_cmd(bin .. "clip-menu"), { desc = "Clipboard history" })
+-- Clipboard history (cliphist + fuzzel) on Caps+'; colour picker: click a pixel, lowercase
+-- hex goes to the clipboard and a notification shows it.
+hl.bind(hyper .. " + apostrophe", hl.dsp.exec_cmd(bin .. "clip-menu"), { desc = "Clipboard history" })
 hl.bind(hyper .. " + SHIFT + P", hl.dsp.exec_cmd("hyprpicker -a -n -l"), { desc = "Colour picker" })
 
 -- Capture, next to the screenshot binds (Super+Shift+3/4): 2 = text from a region to
@@ -177,6 +177,28 @@ hl.bind(hyper .. " + G", require("gamemode"), { desc = "Game mode: toggle" })
 
 -- Proton Pass: pick a login, copy or type a field.
 hl.bind(hyper .. " + P", hl.dsp.exec_cmd(bin .. "fz-pass"), { desc = "Proton Pass: pick a login" })
+-- While its menu is open (layer namespace fuzzel-pass, see layers.lua) Hyprland's binds are
+-- off: an empty submap. Otherwise Cmd+1 / Cmd+2, the menu's username and password keys,
+-- would switch browser tabs (Super+1…9 above) and never reach the menu. Binds are checked
+-- before any client sees a key, even while a layer holds the keyboard exclusively.
+-- A submap without a bind is not registered, so it holds one: Esc still reaches the menu
+-- (non_consuming) and leaves the submap, a way out should layer.closed ever be missed.
+hl.define_submap("fz-pass", function()
+	hl.bind("Escape", hl.dsp.submap("reset"), { non_consuming = true, desc = "Proton Pass menu: close" })
+end)
+hl.on("layer.opened", function(ls)
+	if ls and ls.namespace == "fuzzel-pass" then
+		hl.dispatch(hl.dsp.submap("fz-pass"))
+	end
+end)
+hl.on("layer.closed", function(ls)
+	if ls and ls.namespace == "fuzzel-pass" and hl.get_current_submap() == "fz-pass" then
+		hl.dispatch(hl.dsp.submap("reset"))
+	end
+end)
+
+-- Proton VPN (Proton's CLI, not the app: the CLI refuses to run while the app is open).
+hl.bind(hyper .. " + V", hl.dsp.exec_cmd(bin .. "fz-vpn"), { desc = "Proton VPN: connect / disconnect" })
 
 -- Cheat-sheet: this bind table with the descriptions above, in a menu (Caps+C = cheat sheet).
 hl.bind(hyper .. " + C", hl.dsp.exec_cmd(bin .. "fz-keys"), { desc = "Keys: this list" })

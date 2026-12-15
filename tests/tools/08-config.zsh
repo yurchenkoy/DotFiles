@@ -21,9 +21,8 @@ for s in $TOOL_SCRIPTS; do
   print -r -- "$m" | grep -qxF -- "link"$'\t'"$H/.local/bin/$s"$'\t'"$R/scripts/$s" || fail "no manifest record for $s"
   grep -rqF -- ".local/bin/$s" "$REPO/configs/hypr" "$REPO/configs/wlogout" "$REPO/configs/waybar" \
     || grep -qF -- "bin .. \"$s\"" "$REPO/configs/hypr/binds.lua" \
-    || [[ $s == fz-vpn ]] || fail "$s is deployed but nothing calls it"
+    || fail "$s is deployed but nothing calls it"
 done
-grep -qF 'bin .. "fz-vpn"' "$REPO/configs/hypr/binds.lua" && fail "fz-vpn must not be bound (D-008)"
 
 # 3. hyprlock.conf uses only colours theme-apply generates, sources the generated file,
 #    and holds no hex colour of its own.

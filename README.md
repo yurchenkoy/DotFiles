@@ -134,17 +134,17 @@ TokyoNight Storm, deployed by symlink. The non-obvious decisions are written dow
   | Chord | What it does | Needs |
   |---|---|---|
   | `Caps+Esc` / `Super+Shift+Q` | lock the screen | `hyprlock` |
-  | `Caps+V` | clipboard history: Return copies the entry, `Shift+Del` removes it, `Ctrl+Shift+Del` clears all (`clip-menu`) | `cliphist` |
+  | `Caps+'` | clipboard history: Return copies the entry, `Shift+Del` removes it, `Ctrl+Shift+Del` clears all (`clip-menu`) | `cliphist` |
   | `Caps+Shift+P` | colour picker: click a pixel, hex goes to the clipboard | `hyprpicker` |
   | `Super+Shift+2` | text in a region → clipboard, OCR (`ocr-region`) | `tesseract`, `tesseract-data-eng` |
   | `Super+Shift+5` | start / stop recording the focused monitor → `~/Videos/Recordings` (`screenrec`) | `gpu-screen-recorder` |
   | `Caps+S` / `Caps+Shift+S` | scratchpad: show or hide it / send the focused window into it | — |
   | `Super+Ctrl+Space` | emoji picker, types the emoji (`fz-emoji`) | `wtype`, `noto-fonts-emoji` |
   | `Caps+G` | game mode: animations, blur, shadows, dimming and gaps off; again to restore | — |
-  | `Caps+P` | Proton Pass: pick a login, copy or type a field (`fz-pass`) | `proton-pass-cli` (AUR), a one-time `pass-cli login` |
+  | `Caps+P` | Proton Pass: pick a login; `Cmd+1` copies the username, `Cmd+2` the password, Return opens the other actions (2FA code, type the password) (`fz-pass`) | `proton-pass-cli` (AUR), a one-time `pass-cli login` |
+  | `Caps+V` | Proton VPN: status, connect to the fastest server or a country, disconnect (`fz-vpn`) | `proton-vpn-cli`, a one-time `protonvpn signin`; the Proton VPN app must not be open |
   | `Caps+C` | keybind cheat-sheet: every Hyprland bind with its description, type to search (`fz-keys`) | — |
 
-  `scripts/fz-vpn` (Proton VPN menu) is installed but has no chord: its CLI cannot run while the Proton VPN app is open, so pick one first.
 - **Bluetooth labels** — Waybar shows each device's alias; rename with `bluetoothctl` → `set-alias <label>` (per machine, stored by BlueZ).
 
 ### Keybindings
@@ -193,7 +193,7 @@ are not listed.
 | `Super+Shift+3` | Screenshot: whole screen |
 | `Caps+Esc` | Lock screen |
 | `Super+Shift+Q` | Lock screen |
-| `Caps+V` | Clipboard history |
+| `Caps+'` | Clipboard history |
 | `Caps+Shift+P` | Colour picker |
 | `Super+Shift+2` | OCR: region to clipboard |
 | `Super+Shift+5` | Screen recording: start / stop |
@@ -202,6 +202,8 @@ are not listed.
 | `Super+Ctrl+Space` | Emoji picker |
 | `Caps+G` | Game mode: toggle |
 | `Caps+P` | Proton Pass: pick a login |
+| `fz-pass: Esc` | Proton Pass menu: close |
+| `Caps+V` | Proton VPN: connect / disconnect |
 | `Caps+C` | Keys: this list |
 <!-- keys:end -->
 

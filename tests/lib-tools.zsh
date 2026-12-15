@@ -71,8 +71,9 @@ wait_for() {
 
 # ── shared stubs ──────────────────────────────────────────────────────────────
 # fuzzel: answers from $T/fuzzel.script, one line per invocation: `<exit code><TAB><ERE>`.
-# It prints the first stdin row matching the ERE (or the ERE text itself when the line
-# starts with `=`: "the user typed something that is not a row") and exits with the code.
+# It prints the first stdin row matching the ERE (with --index: that row's number, from 0;
+# or the ERE text itself when the line starts with `=`: "the user typed something that is
+# not a row") and exits with the code.
 # No script line left = Escape (exit 1). stdin of call N is kept in $T/fuzzel.stdin.N.
 stub_fuzzel() {
   stub fuzzel 'n=$(cat "$T/fuzzel.n" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$T/fuzzel.n"
@@ -83,6 +84,7 @@ rc=${line%%$'"'\\t'"'*}; pat=${line#*$'"'\\t'"'}
 if [[ $pat == =* ]]; then printf "%s\n" "${pat#=}"; exit "$rc"; fi
 row=$(printf "%s\n" "$in" | grep -E -m1 -- "$pat") || exit 1
 for a in "$@"; do [[ $a == --accept-nth=1 ]] && row=${row%%$'"'\\t'"'*}; done
+for a in "$@"; do [[ $a == --index ]] && row=$(( $(printf "%s\n" "$in" | grep -n -E -m1 -- "$pat" | cut -d: -f1) - 1 )); done
 printf "%s\n" "$row"
 exit "$rc"'
 }

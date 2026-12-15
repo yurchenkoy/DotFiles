@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # fz-pass — pick a Proton Pass login in fuzzel, then copy or type one field.
 #
-#   Return  copy password      Alt+1  copy username/email
-#   Alt+2   copy TOTP code     Alt+3  type password into the focused window
+#   Cmd+1   copy username/email          Cmd+2  copy password
+#   Return  a second menu: copy password, copy username, copy 2FA code, type password
+#
+# Cmd+1/2 reach fuzzel because Hyprland turns its own binds off while this menu is open
+# (the fz-pass submap in configs/hypr/binds.lua); otherwise they switch browser tabs.
 #
 # Wraps the official CLI (AUR proton-pass-cli, binary `pass-cli`). Needs a
 # logged-in CLI session: run `pass-cli login` in a terminal first.
@@ -19,7 +22,7 @@ set -euo pipefail
 
 readonly APP=fz-pass
 readonly CLEAR_AFTER=45      # seconds before a copied secret is cleared
-readonly TYPE_DELAY=0.4      # seconds: fuzzel closes, focus returns, Alt is released
+readonly TYPE_DELAY=0.4      # seconds: fuzzel closes, focus returns, Return is released
 readonly NAMESPACE=fuzzel-pass   # own layer namespace, the fuzzel-pass rule in configs/hypr/layers.lua
 
 notify() { notify-send -a "$APP" -t 4000 -- "$1" "${2:-}"; }
@@ -113,6 +116,22 @@ type_value() {
   printf '%s' "$1" | wtype -
 }
 
+# choose_action TITLE — the Return menu. Sets field and mode in the caller; non-zero if
+# cancelled. Password first, so Return twice copies it.
+choose_action() {
+  local idx
+  idx=$(printf '%s\n' 'Copy password' 'Copy username' 'Copy 2FA code' 'Type password' |
+    fuzzel --dmenu --index --only-match --namespace="$NAMESPACE" --cache=/dev/null \
+      --width=40 --lines=4 --prompt="$1  ") || return 1
+  case $idx in
+    0) field=password mode=copy ;;
+    1) field=username mode=copy ;;
+    2) field=totp mode=copy ;;
+    3) field=password mode=type ;;
+    *) return 1 ;;
+  esac
+}
+
 main() {
   need pass-cli fuzzel jq wl-copy wl-paste sha256sum setsid notify-send
 
@@ -124,26 +143,26 @@ main() {
   [[ -n $entries ]] || die "Proton Pass" "No login items found."
   entries=$(printf '%s\n' "$entries" | sort -f -t $'\t' -k1,1)
 
-  # fuzzel exits 0 on Return and 10, 11, 12 for custom-1..3 (Alt+1..3 by default,
-  # fuzzel.ini(5)). Anything else is treated as cancelled.
+  # fuzzel exits 0 on Return and 10, 11 for custom-1, custom-2 (fuzzel.ini(5)), set to
+  # Cmd+1 and Cmd+2 for this menu only. Anything else is treated as cancelled.
   local sel rc=0
   sel=$(printf '%s\n' "$entries" | fuzzel --dmenu --only-match \
     --namespace="$NAMESPACE" --cache=/dev/null --width=58 --lines=10 \
     --with-nth='{1}  ·  {2}' --prompt='pass  ' \
-    --placeholder='Enter pw · Alt+1 user · Alt+2 TOTP · Alt+3 type pw') || rc=$?
-
-  local field mode
-  case $rc in
-    0) field=password mode=copy ;;
-    10) field=username mode=copy ;;
-    11) field=totp mode=copy ;;
-    12) field=password mode=type ;;
-    *) exit 0 ;;
-  esac
+    --override=key-bindings.custom-1=Mod4+1 --override=key-bindings.custom-2=Mod4+2 \
+    --placeholder='Return: options · Cmd+1 username · Cmd+2 password') || rc=$?
 
   local title vault share item
   IFS=$'\t' read -r title vault share item < <(printf '%s\n' "$sel")
   [[ -n ${share:-} && -n ${item:-} ]] || exit 0
+
+  local field mode
+  case $rc in
+    0) choose_action "$title" || exit 0 ;;
+    10) field=username mode=copy ;;
+    11) field=password mode=copy ;;
+    *) exit 0 ;;
+  esac
 
   local value=''
   if ! value=$(get_field "$share" "$item" "$field"); then

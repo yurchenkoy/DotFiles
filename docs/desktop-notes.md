@@ -188,7 +188,7 @@ when a program it needs is not installed. `tests/run tools` exercises them with 
 - The `idle_inhibit = "fullscreen"` rule in `rules.lua` does nothing without an idle daemon. It
   is there so that adding one later does not blank a fullscreen video.
 
-**Clipboard history** (`Caps+V`, `clip-menu`). Two `wl-paste --watch cliphist store` watchers
+**Clipboard history** (`Caps+'`, `clip-menu`). Two `wl-paste --watch cliphist store` watchers
 start with the session (`autostart.lua`).
 
 - The database lives in RAM: `env.lua` points `CLIPHIST_DB_PATH` at the runtime directory, which
@@ -263,10 +263,15 @@ Then `Caps+P` lists the login items of all vaults (title · vault):
 
 | Key | Action |
 |---|---|
-| `Return` | copy the password |
-| `Alt+1` | copy the username (the e-mail if there is no username) |
-| `Alt+2` | copy the current 2FA (TOTP) code |
-| `Alt+3` | type the password into the focused window |
+| `Cmd+1` | copy the username (the e-mail if there is no username) |
+| `Cmd+2` | copy the password |
+| `Return` | a second menu: copy password (first, so Return twice copies it), copy username, copy the current 2FA (TOTP) code, type the password into the focused window |
+
+- `Cmd+1…9` are also Hyprland binds (browser tab 1…9), and Hyprland checks its binds before
+  any client sees a key, even one holding the keyboard exclusively. So while a layer named
+  `fuzzel-pass` is open, `binds.lua` switches to the submap `fz-pass`, which holds only a
+  non-consuming `Esc` (it closes the menu and leaves the submap), and the `layer.closed` event
+  switches back. A submap with no bind at all is not registered by Hyprland 0.57.
 
 - A copied password or code is flagged so clipboard history skips it, and is cleared from the
   clipboard after 45 s unless something else was copied meanwhile.
@@ -281,16 +286,13 @@ Then `Caps+P` lists the login items of all vaults (title · vault):
   log or a notification. The menu uses its own layer name (`fuzzel-pass`) with a rule in
   `layers.lua` that hides it from screen sharing, recordings and screenshots.
 
-**Proton VPN** (`fz-vpn`, no chord). A menu over Proton's `protonvpn` command: connect to the
+**Proton VPN** (`Caps+V`, `fz-vpn`). A menu over Proton's `protonvpn` command: connect to the
 fastest server or to a country, disconnect, with the current status shown on top.
 
-- It is not bound because **the CLI refuses to run while the Proton VPN app is open** (the tray
-  icon counts). Choose one: the app, or the CLI with this menu. To use the menu: quit the app from
-  its tray icon and stop it from autostarting, uncomment `proton-vpn-cli` in `packages/arch.txt`
-  (or `sudo pacman -S proton-vpn-cli`), run `protonvpn signin <your Proton username>` in a
-  terminal (it asks for the password there; add `--totp` if you use an authenticator code), then
-  run `fz-vpn`. To put it on a key, add one line to the Desktop tools block in `binds.lua`;
-  `Caps+Shift+V` is free.
+- The CLI is used, not the Proton VPN app: **the CLI refuses to run while the app is open** (the
+  tray icon counts), so leave the app closed. `proton-vpn-cli` is in `packages/arch.txt`. Once
+  per machine, run `protonvpn signin <your Proton username>` in a terminal (it asks for the
+  password there; add `--totp` if you use an authenticator code).
 - What "connected" means: your traffic goes through an encrypted tunnel to a Proton server, and
   websites see that server's address instead of yours. It shows up as a normal NetworkManager
   connection (`nmcli connection show --active`).

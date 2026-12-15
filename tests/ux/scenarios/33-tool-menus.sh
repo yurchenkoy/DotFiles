@@ -2,8 +2,8 @@
 # shellcheck disable=SC2016  # literal $ in fake secrets and in the generated wrapper
 #: Kind: asserts.
 #: The fuzzel menus of the desktop tools, opened with their chords and driven with keys:
-#: clipboard history (Caps+V), emoji picker (Super+Ctrl+Space), fz-pass (Caps+P) and fz-vpn
-#: (no chord; run directly). The scripts, fuzzel, wl-clipboard and wtype are the real ones,
+#: clipboard history (Caps+'), emoji picker (Super+Ctrl+Space), fz-pass (Caps+P) and fz-vpn
+#: (Caps+V). The scripts, fuzzel, wl-clipboard and wtype are the real ones,
 #: running inside the nest (its clipboard is its own); cliphist, pass-cli and protonvpn are
 #: stand-ins with FAKE data (tests/tools/stubs), notify-send is the logging stub.
 #: fz-pass runs from a copy whose only change is the clear timer (45 s -> 3 s).
@@ -70,8 +70,8 @@ dsp 'hl.dsp.focus({ window = "class:ux.type" })'
 expect_active type
 
 # ── clipboard history ─────────────────────────────────────────────────────────────────────
-step "Caps+V: clipboard history"
-key capslock+v
+step "Caps+': clipboard history"
+key capslock+apostrophe
 menu_open fuzzel
 shot 01-clip
 key down down sleep:100 leftshift+delete
@@ -118,7 +118,7 @@ expect_active type "focus is back on the window, where the emoji is typed"
 expect_clip "the clipboard is left alone" ""
 
 # ── fz-pass ───────────────────────────────────────────────────────────────────────────────
-step "Caps+P: fz-pass, Return copies the password"
+step "Caps+P: fz-pass, Return opens the second menu, Return there copies the password"
 : >"$RIG_OUT/stub-calls.log"
 key capslock+p
 menu_open fuzzel-pass "the menu has its own layer namespace, fuzzel-pass"
@@ -126,6 +126,8 @@ shot 06-pass-hidden-from-capture
 note "screenshot 06" "the menu is a black box by design: the fuzzel-pass layer rule sets no_screen_share"
 key g i t
 sleep 0.2
+key enter
+menu_open fuzzel-pass "the second menu (copy password / username / 2FA, type password)"
 key enter
 menu_gone fuzzel-pass
 expect_clip "password on the clipboard" 'FAKE-pw-GitHub æøå "quoted" $x'
@@ -138,50 +140,55 @@ expect_clip "the clipboard is cleared when the timer fires" ""
 step "the timer leaves a newer clipboard entry alone"
 key capslock+p
 menu_open fuzzel-pass
-key g i t sleep:200 enter
+key g i t sleep:200 enter sleep:300 enter
 menu_gone fuzzel-pass
 expect_clip "password copied" 'FAKE-pw-GitHub æøå "quoted" $x'
 printf 'copied later' | nrun "$TB/bin/wl-copy"
 sleep 4
 expect_clip "still there after the timer" "copied later"
 
-step "Alt+1 user name / e-mail, Alt+2 TOTP, Alt+3 type"
+step "Cmd+1 user name / e-mail, Cmd+2 password; Return menu: 2FA, type"
+# Cmd+1…9 are browser-tab binds; the fz-pass submap (binds.lua) must let them reach the menu.
 key capslock+p
 menu_open fuzzel-pass
-key e m a i l sleep:200 leftalt+1
+key e m a i l sleep:200 leftmeta+1
 menu_gone fuzzel-pass
-expect_clip "Alt+1 on an item without a user name copies its e-mail" only-email@example.test
+expect_clip "Cmd+1 on an item without a user name copies its e-mail" only-email@example.test
+key capslock+p
+menu_open fuzzel-pass
+key g i t sleep:200 leftmeta+2
+menu_gone fuzzel-pass
+expect_clip "Cmd+2 copies the password" 'FAKE-pw-GitHub æøå "quoted" $x'
+printf 'only-email@example.test' | nrun "$TB/bin/wl-copy"
 : >"$RIG_OUT/stub-calls.log"
 key capslock+p
 menu_open fuzzel-pass
-key b a n k sleep:200 leftalt+2
-expect_stub "Alt+2 on an item without TOTP says so" 'Proton Pass No totp stored for Bank with tab\.$'
+key b a n k sleep:200 enter sleep:300 down down enter
+expect_stub "2FA on an item without TOTP says so" 'Proton Pass No totp stored for Bank with tab\.$'
 key capslock+p
 menu_open fuzzel-pass
-key g i t sleep:200 leftalt+3
+key g i t sleep:200 enter sleep:300 down down down enter
 menu_gone fuzzel-pass
-expect_stub "Alt+3 reports the typing" '^notify-send -a fz-pass -t 4000 -- Typed password GitHub \(Personal\)$'
+expect_stub "Type password reports the typing" '^notify-send -a fz-pass -t 4000 -- Typed password GitHub \(Personal\)$'
 expect_clip "typing does not touch the clipboard" only-email@example.test
 
 step "what the focused terminal received: the emoji, then the password"
 dsp 'hl.dsp.focus({ window = "class:ux.type" })'
 key enter leftctrl+d
 for ((i = 0; i < UX_POLLS; i++)); do [[ -s $TB/typed.txt ]] && break; sleep 0.05; done
-check "typed text, exact (wtype with the us/no/ru keymap, Alt still held at close)" '😀FAKE-pw-GitHub æøå "quoted" $x' "$(head -n1 "$TB/typed.txt")"
+check "typed text, exact (wtype with the us/no/ru keymap)" '😀FAKE-pw-GitHub æøå "quoted" $x' "$(head -n1 "$TB/typed.txt")"
 check "no fake secret in the stub log or the compositor log" 0 "$(cat "$RIG_OUT/stub-calls.log" "$RIG_OUT"/hyprland*.log 2>/dev/null | grep -cE 'FAKE-pw|123456')"
 
 # ── fz-vpn ────────────────────────────────────────────────────────────────────────────────
-step "fz-vpn (not bound): status on top, connect to the fastest server"
+step "Caps+V: fz-vpn, status on top, connect to the fastest server"
 : >"$RIG_OUT/stub-calls.log"
-nrun setsid "$UX_HOME/.local/bin/fz-vpn" >>"$RIG_OUT/clients.log" 2>&1 &
-disown
+key capslock+v
 menu_open fuzzel
 shot 07-vpn
 key enter
 menu_gone fuzzel
 expect_stub "Return on 'Fastest server'" '^notify-send -a fz-vpn .*Proton VPN connected Connected to NO#12 in Oslo, Norway\.'
-nrun setsid "$UX_HOME/.local/bin/fz-vpn" >>"$RIG_OUT/clients.log" 2>&1 &
-disown
+key capslock+v
 menu_open fuzzel "reopened: now with Disconnect"
 shot 08-vpn-connected
 key esc

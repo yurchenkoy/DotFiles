@@ -51,11 +51,12 @@ human() { # "MOD3 + SHIFT + SLASH" -> "caps+shift+/", modifiers sorted
 	[[ $1 == *" + "* ]] || m=""
 	case $k in
 	SLASH) k=/ ;; COMMA) k=, ;; PERIOD) k=. ;; MINUS) k=- ;; EQUAL) k='=' ;; GRAVE) k='`' ;;
-	BRACKETLEFT) k='[' ;; BRACKETRIGHT) k=']' ;; ESCAPE) k=esc ;; *) k=${k,,} ;;
+	BRACKETLEFT) k='[' ;; BRACKETRIGHT) k=']' ;; APOSTROPHE) k="'" ;; ESCAPE) k=esc ;; *) k=${k,,} ;;
 	esac
 	printf '%s%s\n' "$m" "$k"
 }
 expanded=$(sed -E 's/ {3,}.*//' <<<"$sheet" | while IFS= read -r chord; do
+	chord=${chord#*: } # a submap's rows read "submap: chord"; the recorded chord has no prefix
 	key=${chord##*+} mods=""
 	[[ $chord == *+* ]] && mods=$(tr '+' '\n' <<<"${chord%+*}" | tr '[:upper:]' '[:lower:]' | sort | tr '\n' '+')
 	if [[ $key =~ ^([0-9])…([0-9])$ ]]; then
