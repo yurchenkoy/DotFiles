@@ -233,16 +233,42 @@ source "$ZSH_PLUGIN_FZF_TAB"
 # Init zoxide
 eval "$(zoxide init zsh)"   # or bash
 
-# Project picker: Ctrl+P opens fuzzy finder scoped to git repos
+# >>> prj: project picker, Ctrl+P. It opens on the projects: git top levels whose notes/README.md
+# declares "Notes standard: v1", shown by folder name. TAB switches to the code repos (every other
+# repo under ~/Documents, depth 5) and back; the prompt says which list is shown. Both lists put
+# zoxide's order first, then the rest alphabetically. Enter goes to the folder.
+# PRJ_ROOT (default ~/Documents) and PRJ_FZF_OPTS (extra fzf options) are for the tests.
+
+# _prj_rank <zoxide list> <folder>...: the folders, those zoxide knows first in its order, then the rest
+_prj_rank() {
+  local z=$1; shift
+  (( $# )) || return 0
+  print -rl -- "$@" | Z="$z" awk 'BEGIN { n = split(ENVIRON["Z"], zl, "\n") }
+    { item[$0] = 1; order[++m] = $0 }
+    END { for (i = 1; i <= n; i++) if ((zl[i] in item) && !done[zl[i]]++) print zl[i]
+          for (i = 1; i <= m; i++) if (!done[order[i]]++) print order[i] }'
+}
+
+# _prj_lists <projects file> <code repos file>: write both lists
+_prj_lists() {
+  local repos r z
+  local -a proj code
+  repos=$(find "${PRJ_ROOT:-$HOME/Documents}/" -maxdepth 5 -name ".git" -type d 2>/dev/null \
+          | sed 's|/.git$||; s|//*|/|g' | sort)
+  for r in ${(f)repos}; do
+    if command grep -qs 'Notes standard: v1' "$r/notes/README.md"; then proj+=("$r"); else code+=("$r"); fi
+  done
+  z=$(zoxide query -l 2>/dev/null)
+  _prj_rank "$z" "${proj[@]}" > "$1"
+  _prj_rank "$z" "${code[@]}" > "$2"
+}
+
 prj() {
-  local dir repos ranked rest
-  repos=$(find ~/Documents/ -maxdepth 5 -name ".git" -type d 2>/dev/null \
-          | sed 's|/.git$||' | sort)
-  # Repos zoxide knows about first (frecency order), then the rest alphabetically
-  ranked=$(zoxide query -l 2>/dev/null | grep -Fxf <(print -r -- "$repos"))
-  rest=$(print -r -- "$repos" | grep -Fxvf <(print -r -- "$ranked"))
-  dir=$({ [ -n "$ranked" ] && print -r -- "$ranked"; print -r -- "$rest"; } \
-        | fzf --tiebreak=index \
+  local dir tmp pf cf
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/prj.XXXXXX") || return 1
+  pf="$tmp/projects"; cf="$tmp/code"
+  _prj_lists "$pf" "$cf"
+  dir=$(fzf --tiebreak=index \
             --delimiter '/' \
             --with-nth -1 \
             --height '~40%' \
@@ -251,9 +277,13 @@ prj() {
             --margin '0,49%,0,0' \
             --prompt " project> " \
             --pointer "▶" \
-            --color "border:#89b4fa,prompt:#cba6f7,pointer:#f38ba8")
+            --color "border:#89b4fa,prompt:#cba6f7,pointer:#f38ba8" \
+            --bind "tab:transform:[ \"\$FZF_PROMPT\" = ' project> ' ] && echo \"change-prompt( repo> )+reload(cat '$cf')\" || echo \"change-prompt( project> )+reload(cat '$pf')\"" \
+            ${(Q)${(z)PRJ_FZF_OPTS:-}} < "$pf")
+  rm -r "$tmp"
   [ -n "$dir" ] && cd "$dir"
 }
+# <<< prj
 
 bindkey -s '^p' 'prj\n'   # Ctrl+P triggers it (zsh)
 
