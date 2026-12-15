@@ -113,6 +113,12 @@ Arch, with a hand-placed `/usr/local/bin/xremap` as the fallback `autostart.lua`
 - The menus pass `--keyboard-focus=on-demand`, so a click on any window dismisses them. The
   launcher keeps fuzzel's default exclusive focus, and so does the Wi-Fi password prompt: a stray
   click must not drop a half-typed password.
+- A click on the bar is not a focus change, so the left clicks go through
+  `waybar/scripts/menu-toggle.sh NAME CMD`: the same icon again closes the open menu, another
+  of the three icons closes it and opens its own. The open menu is recorded as `NAME PGID` in
+  `$XDG_RUNTIME_DIR/waybar-menu`; each menu runs in its own process group (`setsid`), so its
+  fuzzel is found there. The password prompt is never closed this way. A click on the empty
+  desktop still does not close a menu: Hyprland reports no event for it.
 - Rows are chosen by index (`fuzzel --index`), never by parsing the row text back, so odd SSIDs
   and device names are safe. Devices come first and the actions (rescan, radio/adapter off,
   pair) last, so Enter on the preselected row never switches anything off.
@@ -132,7 +138,12 @@ Arch, with a hand-placed `/usr/local/bin/xremap` as the fallback `autostart.lua`
 
 **Modules.**
 
-- `mpris` follows the last active player (playerctld) and is hidden without one.
+- `group/media` (now playing) is `scripts/media.sh` twice: `custom/media`, a play icon, and
+  `custom/media-title`, which slides out on hover. Both are shown only while some player is
+  Playing; paused, stopped or no player hides them. It asks `playerctl -a metadata` every 2 s.
+  Not Waybar's built-in `mpris` module: it kept the last title and a playing icon after a
+  browser tab with a video was closed (Brave then reports Stopped with no title).
+  `playerctl --follow` is no way out either: it prints nothing when the metadata goes empty.
 - `group/hardware` is a drawer: `cpu` is always shown, `memory` and `custom/gpu` slide out to
   its left on hover, so nothing to the right of it moves.
 - `custom/updates` counts `checkupdates` (pacman-contrib; syncs a private database copy, never
@@ -160,7 +171,7 @@ Scripts in `scripts/`, linked into `~/.local/bin` by the manifest; binds are the
 block at the end of `configs/hypr/binds.lua`. Each script says what is missing in a notification
 when a program it needs is not installed. `tests/run tools` exercises them with stubs.
 
-**Lock is manual only.** `Caps+Esc`, wlogout's Lock, and wlogout's Sleep. No hypridle, no timers.
+**Lock is manual only.** `Caps+Esc`, `Super+Shift+Q` (Cmd+Shift+Q), wlogout's Lock, and wlogout's Sleep. No hypridle, no timers.
 
 - `configs/hypr/hyprlock.conf` takes its colours from the generated `hyprlock-colors.conf`
   (`source =`). If that file is missing, hyprlock reports a config error and does not lock: run
@@ -222,7 +233,7 @@ blur, shadows and inactive dimming, and sets gaps to 0 and the border to 1 px; t
 puts the saved values back. A config reload also restores and resets the toggle. `hyprctl keyword`
 no longer exists in 0.57, so this is a Lua function, not a script.
 
-**Keybind cheat-sheet** (`Caps+Shift+/`, `fz-keys`): a fuzzel list of every Hyprland bind, read
+**Keybind cheat-sheet** (`Caps+C`, `fz-keys`): a fuzzel list of every Hyprland bind, read
 from the running compositor with `hyprctl binds -j`. Type to search; Return and Esc both just
 close it.
 

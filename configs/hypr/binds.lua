@@ -145,9 +145,10 @@ hl.bind(
 -- part after Caps).
 local bin = home .. "/.local/bin/"
 
--- Lock (Caps+Escape; Caps+Super+Escape is the power menu). pidof guard: a second
--- hyprlock on top of the first cannot be dismissed cleanly.
+-- Lock (Caps+Escape, and Cmd+Shift+Q; Caps+Super+Escape is the power menu). pidof guard:
+-- a second hyprlock on top of the first cannot be dismissed cleanly.
 hl.bind(hyper .. " + Escape", hl.dsp.exec_cmd("pidof hyprlock || hyprlock"), { desc = "Lock screen" })
+hl.bind("SUPER + SHIFT + Q", hl.dsp.exec_cmd("pidof hyprlock || hyprlock"), { desc = "Lock screen" })
 
 -- Clipboard history (cliphist + fuzzel); colour picker: click a pixel, lowercase hex
 -- goes to the clipboard and a notification shows it.
@@ -177,6 +178,6 @@ hl.bind(hyper .. " + G", require("gamemode"), { desc = "Game mode: toggle" })
 -- Proton Pass: pick a login, copy or type a field.
 hl.bind(hyper .. " + P", hl.dsp.exec_cmd(bin .. "fz-pass"), { desc = "Proton Pass: pick a login" })
 
--- Cheat-sheet: this bind table with the descriptions above, in a menu (Caps+Shift+/ = "?").
-hl.bind(hyper .. " + SHIFT + slash", hl.dsp.exec_cmd(bin .. "fz-keys"), { desc = "Keys: this list" })
+-- Cheat-sheet: this bind table with the descriptions above, in a menu (Caps+C = cheat sheet).
+hl.bind(hyper .. " + C", hl.dsp.exec_cmd(bin .. "fz-keys"), { desc = "Keys: this list" })
 -- ══ Desktop tools ══ end ══════════════════════════════════════════════════

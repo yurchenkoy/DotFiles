@@ -11,6 +11,23 @@
         "on-click": "~/.local/bin/screenrec"
     },
     // ── screen recording indicator ── end
+    // Now playing (group/media in config.jsonc). Asked every 2 s: playerctl's follow mode
+    // stays silent when a closed tab leaves its player with no title.
+    "custom/media": {
+        "exec": "~/.config/waybar/scripts/media.sh icon",
+        "return-type": "json",
+        "interval": 2,
+        "hide-empty-text": true,
+        "tooltip": true
+    },
+    "custom/media-title": {
+        "exec": "~/.config/waybar/scripts/media.sh title",
+        "return-type": "json",
+        "interval": 2,
+        "hide-empty-text": true,
+        "max-length": 40,
+        "tooltip": true
+    },
     "custom/gpu": {
         "exec": "~/.config/waybar/scripts/gpu-temp.sh",
         "return-type": "json",
@@ -23,8 +40,8 @@
         "interval": 10,
         "signal": 11,
         "tooltip": true,
-        // Left: connect/disconnect paired devices. Right: blueman (pairing), toggled.
-        "on-click": "~/.local/bin/fz-bluetooth",
+        // Left: connect/disconnect paired devices (again: close it). Right: blueman (pairing), toggled.
+        "on-click": "~/.config/waybar/scripts/menu-toggle.sh bluetooth ~/.local/bin/fz-bluetooth",
         "on-click-right": "~/.config/waybar/scripts/popup-toggle.sh blueman-manager '' blueman-manager"
     },
     // Hidden while there is nothing to update. Click: upgrade in a terminal, then refresh.

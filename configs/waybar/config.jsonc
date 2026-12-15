@@ -6,7 +6,7 @@
     "height": 30,
     "spacing": 6,
 
-    "modules-left": ["hyprland/workspaces", "mpris"],
+    "modules-left": ["hyprland/workspaces", "group/media"],
     "modules-center": ["clock", "custom/weather"],
     "modules-right": [
         "custom/recording",
@@ -52,8 +52,8 @@
         "format": "{icon} {volume}%",
         "format-muted": "",
         "format-icons": ["", "", ""],
-        // Left: pick the output/input device. Right: the full mixer, toggled.
-        "on-click": "~/.local/bin/fz-audio",
+        // Left: pick the output/input device (again: close it). Right: the full mixer, toggled.
+        "on-click": "~/.config/waybar/scripts/menu-toggle.sh audio ~/.local/bin/fz-audio",
         "on-click-right": "~/.config/waybar/scripts/popup-toggle.sh org.pulseaudio.pavucontrol '' pavucontrol",
         "on-scroll-up": "wpctl set-volume @DEFAULT_AUDIO_SINK@ 2%+",
         "on-scroll-down": "wpctl set-volume @DEFAULT_AUDIO_SINK@ 2%-",
@@ -66,8 +66,8 @@
         "tooltip-format-wifi": "{ipaddr}/{cidr}  ({signalStrength}%)",
         "tooltip-format-ethernet": "{ipaddr}/{cidr}",
         "tooltip-format-disconnected": "Disconnected",
-        // Left: join/leave Wi-Fi. Right: the connection editor (profiles), toggled.
-        "on-click": "~/.local/bin/fz-wifi",
+        // Left: join/leave Wi-Fi (again: close it). Right: the connection editor (profiles), toggled.
+        "on-click": "~/.config/waybar/scripts/menu-toggle.sh wifi ~/.local/bin/fz-wifi",
         "on-click-right": "~/.config/waybar/scripts/popup-toggle.sh nm-connection-editor '^Network Connections$' nm-connection-editor"
     },
     "memory": { "format": " {percentage}%", "tooltip-format": "{used:0.1f}G / {total:0.1f}G" },
@@ -75,16 +75,12 @@
     // Glyphs below are \uXXXX escapes on purpose: a literal private-use glyph can be
     // stripped by a tool without anyone noticing (see scripts/notifications.sh).
 
-    // Follows the most recently active player (playerctld). Empty, so hidden, without
-    // one. Clicks are the module defaults: left play/pause, middle previous, right next.
-    "mpris": {
-        "format": "{status_icon} {dynamic}",
-        "format-stopped": "",
-        "status-icons": { "playing": "\uf04b", "paused": "\uf04c" },
-        "dynamic-order": ["title", "artist"],
-        "dynamic-len": 40,
-        "title-len": 30,
-        "tooltip-format": "{player}: {title}\n{artist} - {album}\n{position} / {length}"
+    // Now playing: an icon while a player is Playing, hidden otherwise. Hovering it
+    // slides out the title (scripts/media.sh; custom/media* in modules-custom.jsonc).
+    "group/media": {
+        "orientation": "inherit",
+        "drawer": { "transition-duration": 250, "transition-left-to-right": true },
+        "modules": ["custom/media", "custom/media-title"]
     },
     "cpu": {
         "interval": 5,

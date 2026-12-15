@@ -35,6 +35,13 @@ for s in fz-wifi fz-bluetooth fz-audio; do
   grep -Fq "\"linux|link|scripts/$s|\$HOME/.local/bin/$s\"" "$REPO/scripts/lib/config-map.zsh" || fail "no manifest record for $s"
 done
 
+# A left click on a menu's icon goes through the toggle helper, so a second click closes it.
+for m in network wireplumber custom/bluetooth; do
+  [[ "$(q --arg m "$m" '.[$m]."on-click"')" == "~/.config/waybar/scripts/menu-toggle.sh "* ]] \
+    || fail "$m: left click does not go through menu-toggle.sh"
+done
+[[ "$(q 'has("mpris")')" == false ]] || fail "the built-in mpris module is back (it kept stale titles)"
+
 # One real-time signal per module.
 dups="$(q '[.[] | objects | .signal // empty] | group_by(.) | map(select(length > 1) | .[0]) | @json')"
 [[ "$dups" == "[]" ]] || fail "signal numbers used twice: $dups"
@@ -48,10 +55,10 @@ for name in $(grep -oE '@[a-z_]+' "$W/style.css" | sort -u); do
   grep -Eq "^[[:space:]]*${name#@}=|\"${name#@}\"|define-color ${name#@} " "$REPO/scripts/theme-apply" "$REPO/configs/theme/tokyonight.conf" \
     || fail "style.css uses $name, which the palette does not define"
 done
-hex="$(grep -nE '#[0-9a-fA-F]{6}\b' "$REPO"/scripts/fz-{wifi,bluetooth,audio} "$W"/scripts/{popup-toggle,updates,weather}.sh || true)"
+hex="$(grep -nE '#[0-9a-fA-F]{6}\b' "$REPO"/scripts/fz-{wifi,bluetooth,audio} "$W"/scripts/{popup-toggle,menu-toggle,media,updates,weather}.sh || true)"
 [[ -z "$hex" ]] || fail "hard-coded colour in a script: $hex"
 
 # What the scripts call must be installable from the package lists.
-for pkg in jq pacman-contrib networkmanager bluez-utils wireplumber fuzzel libnotify pavucontrol blueman nm-connection-editor; do
+for pkg in jq playerctl pacman-contrib networkmanager bluez-utils wireplumber fuzzel libnotify pavucontrol blueman nm-connection-editor; do
   grep -Eq "^$pkg([[:space:]]|\$)" "$REPO/packages/arch.txt" || fail "$pkg is not in packages/arch.txt"
 done

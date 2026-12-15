@@ -29,6 +29,7 @@ press() { # CHORD LABEL REGEX
 }
 press capslock+esc "Caps+Escape: lock" '^hyprlock *$'
 check "it asked whether hyprlock already runs first" "pidof hyprlock" "$(stub_calls | head -n1)"
+press leftmeta+leftshift+q "Super+Shift+Q (Cmd+Shift+Q): lock" '^hyprlock *$'
 press capslock+v "Caps+V: clipboard history" '^clip-menu *$'
 press capslock+leftshift+p "Caps+Shift+P: colour picker" '^hyprpicker -a -n -l$'
 press leftmeta+leftshift+2 "Super+Shift+2: OCR" '^ocr-region *$'

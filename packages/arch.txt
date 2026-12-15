@@ -58,5 +58,6 @@ networkmanager            # nmcli: Waybar Wi-Fi menu
 nm-connection-editor      # Waybar network right click
 jq                        # Waybar scripts, the fz-* menus, scripts/screenrec
 pacman-contrib            # checkupdates: Waybar updates module
+playerctl                 # Waybar now-playing module (scripts/media.sh)
 greetd
 greetd-tuigreet           # login

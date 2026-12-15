@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2016  # literal $ and backticks in the generated wrapper and in Markdown patterns
 #: Kind: asserts.
-#: The keybind cheat-sheet: Caps+Shift+/ opens scripts/fz-keys, a fuzzel menu of the live bind
+#: The keybind cheat-sheet: Caps+C opens scripts/fz-keys, a fuzzel menu of the live bind
 #: table (`hyprctl binds -j`, reached through the instance signature the bind inherits).
 #: Asserted: the chord opens it and does not also fire Caps+/ (split flip); every bind has a
 #: description; the list holds every bind exactly once (digit runs as one `1…9` row), in the
@@ -83,11 +83,11 @@ check "README's table has no row the list lacks" "$(wc -l <<<"$sheet")" \
 	"$(sed -n '/<!-- keys:begin/,/<!-- keys:end/p' "$UX_REPO/README.md" | grep -c '^| `[^|]*` | ')"
 
 # ── the menu ──────────────────────────────────────────────────────────────────────────────
-step "Caps+Shift+/ opens the cheat-sheet"
+step "Caps+C opens the cheat-sheet"
 : >"$RIG_OUT/stub-calls.log"
-key capslock+leftshift+slash
+key capslock+c
 menu_open fuzzel
-check "Caps+/ (split flip) did not fire as well: the tiles are where they were" "$before" "$(layout)"
+check "nothing else fired as well: the tiles are where they were" "$before" "$(layout)"
 shot 01-open
 key s c r a t c h
 sleep 0.3
@@ -97,7 +97,7 @@ menu_gone fuzzel "Return closes it"
 check "Return ran nothing: no stub call, layout unchanged" "$before|" "$(layout)|$(stub_calls | tr '\n' ';')"
 
 step "Escape closes it too (after scrolling down the list)"
-key capslock+leftshift+slash
+key capslock+c
 menu_open fuzzel
 key down down down down down down down down down down down down down down down down down down down down
 sleep 0.2

@@ -121,10 +121,10 @@ makes commits show as Verified.
 TokyoNight Storm, deployed by symlink. The non-obvious decisions are written down in
 `docs/desktop-notes.md`.
 - **Theme generator** — `configs/theme/tokyonight.conf` is the master palette; `scripts/theme-apply` templates each app's color fragment (Hyprland `colors.lua`, Waybar `colors.css`, hyprlock `hyprlock-colors.conf`, fuzzel `colors.ini`, mako `colors`). Edit one hex, re-run `theme-apply`.
-- **Waybar** — mac-menu-bar layout: workspaces + the playing track, centered clock w/ scrollable calendar + weather, and right-side modules (tray, pending updates, volume, multi-device Bluetooth w/ battery, network, CPU, language switcher, notification bell, power). Hovering CPU slides out RAM and GPU temp. Icons need **Symbols Nerd Font** (the Mono variants squish glyphs); it is in `packages/arch.txt`.
-- **Bar clicks** — on volume, Bluetooth and network a **left click** opens a small fuzzel menu under the bar (`fz-audio`: default output/input; `fz-bluetooth`: connect/disconnect paired devices; `fz-wifi`: join/leave Wi-Fi), Esc or a click elsewhere closes it. A **right click** opens the full app (pavucontrol, blueman, nm-connection-editor) floating under the bar; the same click closes it again. Details in [`docs/desktop-notes.md`](docs/desktop-notes.md).
+- **Waybar** — mac-menu-bar layout: workspaces + a now-playing icon (hover for the title; shown only while something plays), centered clock w/ scrollable calendar + weather, and right-side modules (tray, pending updates, volume, multi-device Bluetooth w/ battery, network, CPU, language switcher, notification bell, power). Hovering CPU slides out RAM and GPU temp. Icons need **Symbols Nerd Font** (the Mono variants squish glyphs); it is in `packages/arch.txt`.
+- **Bar clicks** — on volume, Bluetooth and network a **left click** opens a small fuzzel menu under the bar (`fz-audio`: default output/input; `fz-bluetooth`: connect/disconnect paired devices; `fz-wifi`: join/leave Wi-Fi). Esc, a click on a window, or a second click on the same icon closes it; a click on another of the three icons switches to its menu. A **right click** opens the full app (pavucontrol, blueman, nm-connection-editor) floating under the bar; the same click closes it again. Details in [`docs/desktop-notes.md`](docs/desktop-notes.md).
 - **Wallpaper** — `swaybg`, started by `scripts/wallpaper-init`, which falls back to a solid palette colour when the slot is empty. The image is **not** tracked — back up `~/Pictures/Wallpapers/` yourself.
-- **Power and lock** — `wlogout` (Lock/Sleep/Reboot/Shutdown), bound to the Waybar power button and `Caps+Super+Esc`. `Caps+Esc` locks at once (`hyprlock`, themed from the palette through `configs/hypr/hyprlock.conf`). Sleep runs `scripts/lock-suspend`: it locks first and suspends only once the session reports locked. Locking is manual by decision: no idle daemon, no timers.
+- **Power and lock** — `wlogout` (Lock/Sleep/Reboot/Shutdown), bound to the Waybar power button and `Caps+Super+Esc`. `Caps+Esc` or `Super+Shift+Q` (Cmd+Shift+Q) locks at once (`hyprlock`, themed from the palette through `configs/hypr/hyprlock.conf`). Sleep runs `scripts/lock-suspend`: it locks first and suspends only once the session reports locked. Locking is manual by decision: no idle daemon, no timers.
 - **Notifications** — `mako`, with per-source styling matched on app name (`notify-send -a <name>`). Right-click the Waybar bell for do-not-disturb, middle-click to clear.
 - **Keyboard** — `xremap` gives Mac keybindings in GUI apps and terminals; details in `docs/desktop-notes.md` → xremap.
 - **Launcher** — `fuzzel` (`Super+Space`), also the dmenu front-end for `fz-*` wrapper scripts. Validate edits with `fuzzel --dmenu </dev/null` (look for an `err:` line; the exit code is always 1). xremap can't match a layer-shell surface and keeps applying the previous window's rules, so the launcher's own `[key-bindings]` cover each rewritten form.
@@ -133,7 +133,7 @@ TokyoNight Storm, deployed by symlink. The non-obvious decisions are written dow
 
   | Chord | What it does | Needs |
   |---|---|---|
-  | `Caps+Esc` | lock the screen | `hyprlock` |
+  | `Caps+Esc` / `Super+Shift+Q` | lock the screen | `hyprlock` |
   | `Caps+V` | clipboard history: Return copies the entry, `Shift+Del` removes it, `Ctrl+Shift+Del` clears all (`clip-menu`) | `cliphist` |
   | `Caps+Shift+P` | colour picker: click a pixel, hex goes to the clipboard | `hyprpicker` |
   | `Super+Shift+2` | text in a region → clipboard, OCR (`ocr-region`) | `tesseract`, `tesseract-data-eng` |
@@ -142,14 +142,14 @@ TokyoNight Storm, deployed by symlink. The non-obvious decisions are written dow
   | `Super+Ctrl+Space` | emoji picker, types the emoji (`fz-emoji`) | `wtype`, `noto-fonts-emoji` |
   | `Caps+G` | game mode: animations, blur, shadows, dimming and gaps off; again to restore | — |
   | `Caps+P` | Proton Pass: pick a login, copy or type a field (`fz-pass`) | `proton-pass-cli` (AUR), a one-time `pass-cli login` |
-  | `Caps+Shift+/` | keybind cheat-sheet: every Hyprland bind with its description, type to search (`fz-keys`) | — |
+  | `Caps+C` | keybind cheat-sheet: every Hyprland bind with its description, type to search (`fz-keys`) | — |
 
   `scripts/fz-vpn` (Proton VPN menu) is installed but has no chord: its CLI cannot run while the Proton VPN app is open, so pick one first.
 - **Bluetooth labels** — Waybar shows each device's alias; rename with `bluetoothctl` → `set-alias <label>` (per machine, stored by BlueZ).
 
 ### Keybindings
 
-`Caps` is Caps Lock (Hyper), `Super` is the Cmd key. `Caps+Shift+/` shows this list on screen
+`Caps` is Caps Lock (Hyper), `Super` is the Cmd key. `Caps+C` shows this list on screen
 (`scripts/fz-keys`): it is read from the running compositor, and the text comes from the `desc`
 of each bind in `configs/hypr/binds.lua`. ``Caps+` `` is the key left of Z on the ISO layout.
 The Mac shortcuts xremap provides inside apps (`Super+C` and so on) are not Hyprland binds and
@@ -192,6 +192,7 @@ are not listed.
 | `Super+Shift+4` | Screenshot: region |
 | `Super+Shift+3` | Screenshot: whole screen |
 | `Caps+Esc` | Lock screen |
+| `Super+Shift+Q` | Lock screen |
 | `Caps+V` | Clipboard history |
 | `Caps+Shift+P` | Colour picker |
 | `Super+Shift+2` | OCR: region to clipboard |
@@ -201,7 +202,7 @@ are not listed.
 | `Super+Ctrl+Space` | Emoji picker |
 | `Caps+G` | Game mode: toggle |
 | `Caps+P` | Proton Pass: pick a login |
-| `Caps+Shift+/` | Keys: this list |
+| `Caps+C` | Keys: this list |
 <!-- keys:end -->
 
 ### tuigreet theme (privileged)
