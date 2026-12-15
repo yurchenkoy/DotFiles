@@ -105,7 +105,6 @@ EOF
   # bluetoothctl. State: bt-show (what `show` prints; empty = no adapter), bt-paired
   # ("Device MAC Name" lines), bt-connected and bt-connectable (MACs).
   wb_stub bluetoothctl <<'EOF'
-[[ ${1:-} == --timeout ]] && shift 2
 case "$*" in
   show) [[ -s $ST/bt-show ]] || { echo "No default controller available"; exit 1; }; cat "$ST/bt-show" ;;
   "devices Paired") cat "$ST/bt-paired" ;;

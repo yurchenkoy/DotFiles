@@ -23,7 +23,7 @@ done
 
 wb_reset; replies 1                                # connect
 wb_run "$FZ"; assert_rc 0 "connect"
-log_has "bluetoothctl [--timeout] [12] [connect] [$M2]"
+log_has "bluetoothctl [connect] [$M2]"
 log_has '[Connected to WH-1000XM5 (living room)]'
 log_has 'pkill [-RTMIN+11] [waybar]'               # the bar module refreshes at once
 grep -Fxq $M2 "$ST/bt-connected" || fail "stub state: $M2 not connected"

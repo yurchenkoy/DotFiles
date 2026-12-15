@@ -180,7 +180,7 @@ no_changes "and nothing was changed"
 click "$(cfg modules-custom.jsonc '."custom/bluetooth"."on-click"')"
 menu_open "menu open again"
 key down enter
-expect_file "Down, Enter connects the second paired device" 'bluetoothctl [--timeout] [12] [connect] [AA:AA:AA:AA:AA:02]'
+expect_file "Down, Enter connects the second paired device" 'bluetoothctl [connect] [AA:AA:AA:AA:AA:02]'
 expect_file "the bar module is told to refresh" 'pkill [-RTMIN+11] [waybar]'
 wb makoctl dismiss -a
 

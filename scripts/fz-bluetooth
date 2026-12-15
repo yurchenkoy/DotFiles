@@ -36,8 +36,10 @@ menu() {
 	fuzzel --dmenu --index --keyboard-focus=on-demand --cache=/dev/null \
 		--anchor=top-right --x-margin=8 --y-margin=8 --width=38 --lines=12 "$@"
 }
-# --timeout: without bluetoothd, bluetoothctl would wait for it forever.
-bt() { bluetoothctl --timeout 4 "$@"; }
+# A time limit from outside: without bluetoothd, bluetoothctl would wait for it forever.
+# Not bluetoothctl's own --timeout: on bluez 5.88 it waits the full N seconds even after
+# the answer is in, which made the menu take 12 s to open.
+bt() { timeout 4 bluetoothctl "$@"; }
 refresh_bar() { pkill -RTMIN+11 waybar 2>/dev/null || true; } # custom/bluetooth "signal": 11
 is_connected() { bt info "$1" 2>/dev/null | grep -q 'Connected: yes'; }
 
@@ -98,7 +100,7 @@ main() {
 		fi
 	else
 		notify -t 15000 "Connecting to $name…"
-		bluetoothctl --timeout 12 connect "$mac" >/dev/null 2>&1 || true
+		timeout 15 bluetoothctl connect "$mac" >/dev/null 2>&1 || true
 		# bluetoothctl's exit status is not reliable across versions: ask bluez.
 		if is_connected "$mac"; then
 			notify "Connected to $name"
