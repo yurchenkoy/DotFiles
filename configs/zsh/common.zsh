@@ -293,6 +293,38 @@ prj() {
 
 bindkey -s '^p' 'prj\n'   # Ctrl+P triggers it (zsh)
 
+# >>> desk: the plan desk (a board of the open notes of every project under the notes standard)
+# in a Neovim of its own. `desk`: the project of the current folder, else all projects;
+# `desk all`; `desk NAME`: that project. q on the board quits that Neovim (when no file is
+# open in it). A project named `all` cannot be asked for by name (`desk all` is every
+# project). The desk is ~/Documents/Projects/Productivity/plan-desk, loaded by the Neovim
+# configuration (nvim/lua/plugins/plan-desk.lua) through its spec.lua; without that file desk
+# says what is missing and returns 1; more than one argument: a usage line and 2. DESK_DIR
+# (the folder) and DESK_NVIM (the Neovim command) are for the tests.
+desk() {
+  local dir=${DESK_DIR:-$HOME/Documents/Projects/Productivity/plan-desk} how
+  if (( $# > 1 )); then
+    print -u2 -r -- "usage: desk [all|NAME]"
+    return 2
+  fi
+  if [[ ! -d $dir ]]; then
+    print -u2 -r -- "desk: no plan desk at $dir (no such folder)"
+    return 1
+  fi
+  if [[ ! -r $dir/spec.lua ]]; then
+    print -u2 -r -- "desk: no plan desk at $dir (no spec.lua in it)"
+    return 1
+  fi
+  case ${1:-} in
+    '')  how='cwd = true' ;;
+    all) how='all = true' ;;
+    *)   how='project = vim.env.PLAN_DESK_PROJECT' ;;
+  esac
+  PLAN_DESK_PROJECT=${1:-} ${(Q)${(z)DESK_NVIM:-nvim}} \
+    -c "lua require('plan_desk').open({ standalone = true, $how })"
+}
+# <<< desk
+
 # ─────────────────────────────────────────────────────────────
 # fzf-tab settings  (Tokyo Dark+ palette)
 # ─────────────────────────────────────────────────────────────
