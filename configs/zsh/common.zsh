@@ -2,6 +2,12 @@ export EDITOR="nvim"
 export VISUAL="nvim"
 export MANPAGER="nvim +Man!"   # read man pages in nvim (K / Ctrl-] follows page refs)
 
+# Claude's Ctrl+G (configs/nvim/bin/claude-draft). "prompt": the prompt in a Neovim beside
+# Claude, as ⌘G. "view" (experimental): the conversation view in Claude's place, as ⌘⇧G,
+# and Ctrl+G in Claude while its view is up brings Claude back; ⌘G still gives the prompt.
+# For one try: CLAUDE_DRAFT_CTRL_G=view claude
+export CLAUDE_DRAFT_CTRL_G=prompt
+
 # Proton Pass desktop app's SSH agent (serves keys while the vault is unlocked).
 # This covers terminals on both OSes; on Linux, hyprland.lua sets it for GUI apps.
 export SSH_AUTH_SOCK="$HOME/.ssh/proton-pass-ssh-agent.sock"
