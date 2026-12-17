@@ -301,8 +301,23 @@ bindkey -s '^p' 'prj\n'   # Ctrl+P triggers it (zsh)
 # configuration (nvim/lua/plugins/plan-desk.lua) through its spec.lua; without that file desk
 # says what is missing and returns 1; more than one argument: a usage line and 2. DESK_DIR
 # (the folder) and DESK_NVIM (the Neovim command) are for the tests.
+# Experimental, off unless the desk's claude_here is on (for one try: PLAN_DESK_CLAUDE_HERE=1
+# desk): `C` and Enter on the board write a hand-over file (PLAN_DESK_HANDOVER, a name of this
+# run's own) and quit Neovim; desk then runs `claude PROMPT` at the project root in this same
+# pane and, when Claude ends (also by Ctrl+C or a failure), starts the desk again on the same
+# filter and card. The file: four lines, the root, the prompt, the filter, the card's note. It
+# is read only when it is a plain file of the owner's, not a link, and is removed before
+# anything runs (a file that cannot be removed ends desk). Its folder is one only the owner
+# can use: TMPDIR (private on macOS), else, when TMPDIR is unset or the shared /tmp,
+# XDG_RUNTIME_DIR or ~/.cache; the desk makes that folder when it hands over, so with the
+# setting off desk starts no process to make it. PLAN_DESK_HANDOVER reaches the desk's Neovim
+# and its children, PLAN_DESK_QUERY and PLAN_DESK_CARD a later Claude and its children; only
+# the desk reads them.
 desk() {
   local dir=${DESK_DIR:-$HOME/Documents/Projects/Productivity/plan-desk} how
+  local t=${${TMPDIR:-}%/} h root prompt query card rc
+  [[ -z $t || $t == /tmp || $t == /private/tmp ]] && t=${XDG_RUNTIME_DIR:-$HOME/.cache}
+  h=$t/desk-handover.$$.$RANDOM.${(%):-%D{%s}}
   if (( $# > 1 )); then
     print -u2 -r -- "usage: desk [all|NAME]"
     return 2
@@ -320,8 +335,35 @@ desk() {
     all) how='all = true' ;;
     *)   how='project = vim.env.PLAN_DESK_PROJECT' ;;
   esac
-  PLAN_DESK_PROJECT=${1:-} ${(Q)${(z)DESK_NVIM:-nvim}} \
-    -c "lua require('plan_desk').open({ standalone = true, $how })"
+  while true; do
+    PLAN_DESK_PROJECT=${1:-} PLAN_DESK_HANDOVER="$h" ${(Q)${(z)DESK_NVIM:-nvim}} \
+      -c "lua require('plan_desk').open({ standalone = true, $how })" ||
+      { rc=$?; [[ -e "$h" || -L "$h" ]] && rm -f -- "$h" 2>/dev/null; return $rc; }
+    [[ -f "$h" && ! -L "$h" && -O "$h" && -s "$h" ]] || return 0
+    # Claude in this pane: read without eval, the file gone before Claude starts.
+    { IFS= read -r root; IFS= read -r prompt; IFS= read -r query; IFS= read -r card } < "$h"
+    if ! rm -- "$h" 2>/dev/null; then
+      print -u2 -r -- "desk: the hand-over file $h cannot be removed; desk ends"
+      return 1
+    fi
+    # Ctrl+C that ends Claude brings the desk back instead of ending desk.
+    setopt localoptions localtraps
+    trap : INT
+    if [[ ! -d "$root" ]]; then
+      print -u2 -r -- "desk: claude could not be started (no folder $root); the desk again"
+    elif [[ $prompt == -* ]]; then
+      print -u2 -r -- "desk: claude not started (the prompt starts with -); the desk again"
+    elif ! whence claude >/dev/null; then
+      print -u2 -r -- "desk: claude could not be started (not found); the desk again"
+    else
+      ( builtin cd -q -- "$root" && claude "$prompt" )
+      rc=$?
+      (( rc == 126 || rc == 127 )) &&
+        print -u2 -r -- "desk: claude could not be started (exit $rc); the desk again"
+    fi
+    local -x PLAN_DESK_QUERY=$query PLAN_DESK_CARD=$card
+    how='query = vim.env.PLAN_DESK_QUERY, card = vim.env.PLAN_DESK_CARD'
+  done
 }
 # <<< desk
 
