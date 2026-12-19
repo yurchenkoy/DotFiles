@@ -44,7 +44,7 @@ M.rex = rex
 ---@return string?
 local function session_id()
   if not M.session then
-    local r = rex({ "block", "inspect", M.pane })
+    local r = rex({ "block", "inspect", "-s", M.pane, M.pane })
     M.session = r.code == 0 and r.stdout:match("\nsession: (%S+)") or r.stdout:match("^session: (%S+)") or nil
   end
   return M.session
@@ -114,7 +114,7 @@ end
 -- Claude.
 ---@return string? state, string? err
 function M.claude_state()
-  local r = rex({ "block", "call", "-b", M.pane, "program_status" })
+  local r = rex({ "block", "call", "-s", M.pane, "-b", M.pane, "program_status" })
   if r.code ~= 0 then
     return nil, "Claude's pane is gone"
   end
@@ -149,7 +149,7 @@ local function paste(s, submit)
     return false, "asking"
   end
   -- A paste ends with an escape sequence, so none can be part of it.
-  local r = rex({ "send", "-b", M.pane }, "\27[200~" .. s:gsub("\27", "") .. "\27[201~")
+  local r = rex({ "send", "-s", M.pane, "-b", M.pane }, "\27[200~" .. s:gsub("\27", "") .. "\27[201~")
   if r.code ~= 0 then
     notify("Could not paste into Claude: " .. vim.trim(r.stderr or ""), vim.log.levels.ERROR)
     return false
@@ -157,7 +157,7 @@ local function paste(s, submit)
   if submit then
     -- Enter a moment later: Claude takes a long paste in as one piece first.
     vim.wait(150)
-    rex({ "send-key", "-b", M.pane, "enter" })
+    rex({ "send-key", "-s", M.pane, "-b", M.pane, "enter" })
   end
   return true
 end
@@ -426,7 +426,7 @@ end
 -- The width of Claude's pane, in columns (0 when Rex does not say).
 ---@return integer
 local function claude_columns()
-  local r = rex({ "block", "call", "-b", M.pane, "size" })
+  local r = rex({ "block", "call", "-s", M.pane, "-b", M.pane, "size" })
   return r.code == 0 and tonumber(r.stdout:match('"columns":(%d+)')) or 0
 end
 
@@ -577,7 +577,7 @@ local function bring_back(quiet)
     local stand_in = made and made.block_ids and made.block_ids[1]
     ok = stand_in and move(stand_in)
     if stand_in then
-      rex({ "block", "close", stand_in })
+      rex({ "block", "close", "-s", stand_in, stand_in })
     end
   end
   if not ok then
@@ -590,7 +590,7 @@ local function bring_back(quiet)
     M.V.report(nil) -- Claude shows its own state again
   end
   if not quiet then
-    rex({ "focus", M.pane })
+    rex({ "focus", "-s", M.pane, M.pane })
   end
   return true
 end
@@ -624,7 +624,7 @@ local function hide()
     return false
   end
   M.mode = "hidden"
-  rex({ "focus", M.pane })
+  rex({ "focus", "-s", M.pane, M.pane })
   if M.V then
     M.V.pause()
   end
@@ -875,7 +875,7 @@ function M.find_claude(done)
     return ok and type(rec) == "table" and type(rec.sessionId) == "string" and rec or nil
   end
   vim.system(
-    { "rex", "block", "call", "-b", M.pane, "process" },
+    { "rex", "block", "call", "-s", M.pane, "-b", M.pane, "process" },
     { text = true },
     vim.schedule_wrap(function(r)
       local ok, info = pcall(vim.json.decode, r.stdout or "")

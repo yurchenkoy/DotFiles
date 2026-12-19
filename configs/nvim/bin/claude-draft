@@ -93,11 +93,11 @@ if [ "$mode" = view ]; then
     [ -f "$rec" ] || continue
     lost=$(basename -- "$rec" .detached)
     [ -S "$run/$lost.sock" ] && [ "$(talk "$run/$lost.sock" 1)" = 1 ] && continue
-    if rex block inspect "block:$lost" >/dev/null 2>&1; then
+    if rex block inspect -s "block:$lost" "block:$lost" >/dev/null 2>&1; then
       rex api call -s "$pane" session.move_block \
         "{\"session_id\":\"$(cat -- "$rec")\",\"block_id\":\"block:$lost\",\"anchor_block_id\":\"$pane\"}" \
         >/dev/null 2>&1 || continue
-      rex focus "block:$lost" >/dev/null 2>&1
+      rex focus -s "block:$lost" "block:$lost" >/dev/null 2>&1
       back=1
     fi
     rm -f -- "$rec"
@@ -125,7 +125,7 @@ fresh() { # $1 exists and is under 5 seconds old
   [ -n "$since" ] && [ $(($(date +%s) - since)) -lt 5 ]
 }
 claude_state() {
-  rex block call -b "$pane" program_status 2>/dev/null |
+  rex block call -s "$pane" -b "$pane" program_status 2>/dev/null |
     sed -n 's/.*"state":"\([a-z]*\)"[^}]*"app":"claude-code".*/\1/p'
 }
 
@@ -150,7 +150,7 @@ if [ "$mode" != edit ]; then
   if [ "$state" != blocked ]; then
     [ "$mode" = view ] && : >"$want_view"
     [ "$mode" = prompt ] && : >"$want_prompt" # (read with CLAUDE_DRAFT_CTRL_G=view)
-    rex send-key -b "$pane" ctrl+g >/dev/null 2>&1 || fail "could not reach Claude"
+    rex send-key -s "$pane" -b "$pane" ctrl+g >/dev/null 2>&1 || fail "could not reach Claude"
     exit 0
   fi
   [ "$mode" = prompt ] && fail "Claude is asking a question: answer it first"
@@ -244,11 +244,11 @@ rm -f -- "$sock"
 if [ "$mode" = edit ]; then
   cwd=$PWD
 else
-  cwd=$(rex block call -b "$pane" process 2>/dev/null | sed -n 's/.*"foreground":{[^}]*"cwd":"\([^"]*\)".*/\1/p')
+  cwd=$(rex block call -s "$pane" -b "$pane" process 2>/dev/null | sed -n 's/.*"foreground":{[^}]*"cwd":"\([^"]*\)".*/\1/p')
   [ -d "$cwd" ] || cwd=$HOME
 fi
 
-session=$(rex block inspect "$pane" 2>/dev/null | sed -n 's/^session: //p')
+session=$(rex block inspect -s "$pane" "$pane" 2>/dev/null | sed -n 's/^session: //p')
 [ -n "$session" ] || give_back
 
 # The Neovim starts in a pane out of sight (detached) and, once it has drawn, places

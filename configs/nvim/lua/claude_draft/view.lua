@@ -82,7 +82,7 @@ return function(M)
   end
 
   local function status()
-    vim.system({ "rex", "block", "call", "-b", M.pane, "program_status" }, { text = true }, function(r)
+    vim.system({ "rex", "block", "call", "-s", M.pane, "-b", M.pane, "program_status" }, { text = true }, function(r)
       local state, claude = "gone", nil
       if r.code == 0 then
         state = "none"
