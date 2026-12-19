@@ -1,15 +1,18 @@
 -- Claude's Neovim: one per plain `claude` in a Rex pane, started by bin/claude-draft
--- on the first ⌘G or ⌘⇧G and kept until Claude quits. Three states:
+-- on the first ⌘G or Ctrl+G and kept until Claude quits. Three states:
 --
 --   * hidden: Claude alone on screen; this Neovim's pane runs out of sight
---             (detached), with its buffers, until ⌘G or ⌘⇧G shows it again.
+--             (detached), with its buffers, until ⌘G or Ctrl+G shows it again.
 --   * prompt: this Neovim is a pane beside Claude holding the prompt.
 --   * view:   this Neovim has Claude's place, holding the conversation (view.lua) and
 --             the prompt; Claude's pane runs out of sight (detached) until it is back.
 --
--- ⌘G (Rex) is about the prompt, ⌘⇧G about the view; Ctrl+G is Claude's own key and
--- does what ⌘G does. Whether the view opens with the prompt beside it is the setting
--- vim.g.claude_view_prompt (lua/config/options.lua); ⌘G shows or hides it there.
+-- ⌘G (Rex) is about the prompt; Claude's own Ctrl+G opens the view, and Ctrl+G here
+-- in the view goes back to Claude (M.ctrl_g_key); Space v here goes to the view and
+-- back. With CLAUDE_DRAFT_CTRL_G=prompt in Claude's environment (bin/claude-draft
+-- passes it on) Ctrl+G does what ⌘G does, in Claude and here. Whether the view opens
+-- with the prompt beside it is the setting vim.g.claude_view_prompt
+-- (lua/config/options.lua); ⌘G shows or hides it there.
 --
 -- The prompt's text lives in the prompt buffer while this Neovim runs; closing the
 -- prompt on purpose puts it into Claude's prompt box and hides this Neovim, :q! and
@@ -44,7 +47,7 @@ M.rex = rex
 ---@return string?
 local function session_id()
   if not M.session then
-    local r = rex({ "block", "inspect", M.pane })
+    local r = rex({ "block", "inspect", "-s", M.pane, M.pane })
     M.session = r.code == 0 and r.stdout:match("\nsession: (%S+)") or r.stdout:match("^session: (%S+)") or nil
   end
   return M.session
@@ -114,7 +117,7 @@ end
 -- Claude.
 ---@return string? state, string? err
 function M.claude_state()
-  local r = rex({ "block", "call", "-b", M.pane, "program_status" })
+  local r = rex({ "block", "call", "-s", M.pane, "-b", M.pane, "program_status" })
   if r.code ~= 0 then
     return nil, "Claude's pane is gone"
   end
@@ -149,7 +152,7 @@ local function paste(s, submit)
     return false, "asking"
   end
   -- A paste ends with an escape sequence, so none can be part of it.
-  local r = rex({ "send", "-b", M.pane }, "\27[200~" .. s:gsub("\27", "") .. "\27[201~")
+  local r = rex({ "send", "-s", M.pane, "-b", M.pane }, "\27[200~" .. s:gsub("\27", "") .. "\27[201~")
   if r.code ~= 0 then
     notify("Could not paste into Claude: " .. vim.trim(r.stderr or ""), vim.log.levels.ERROR)
     return false
@@ -157,7 +160,7 @@ local function paste(s, submit)
   if submit then
     -- Enter a moment later: Claude takes a long paste in as one piece first.
     vim.wait(150)
-    rex({ "send-key", "-b", M.pane, "enter" })
+    rex({ "send-key", "-s", M.pane, "-b", M.pane, "enter" })
   end
   return true
 end
@@ -426,7 +429,7 @@ end
 -- The width of Claude's pane, in columns (0 when Rex does not say).
 ---@return integer
 local function claude_columns()
-  local r = rex({ "block", "call", "-b", M.pane, "size" })
+  local r = rex({ "block", "call", "-s", M.pane, "-b", M.pane, "size" })
   return r.code == 0 and tonumber(r.stdout:match('"columns":(%d+)')) or 0
 end
 
@@ -532,7 +535,7 @@ function M.to_view()
     notify("Could not move Claude aside: " .. err, vim.log.levels.ERROR)
     return undo("prompt")
   end
-  -- On record until Claude is back: ⌘⇧G brings it back from anywhere if this Neovim
+  -- On record until Claude is back: ⌘G brings it back from anywhere if this Neovim
   -- goes without doing so (bin/claude-draft).
   vim.fn.writefile({ M.session }, M.detached)
   M.mode = "view"
@@ -577,11 +580,11 @@ local function bring_back(quiet)
     local stand_in = made and made.block_ids and made.block_ids[1]
     ok = stand_in and move(stand_in)
     if stand_in then
-      rex({ "block", "close", stand_in })
+      rex({ "block", "close", "-s", stand_in, stand_in })
     end
   end
   if not ok then
-    notify("Could not bring Claude back: press ⌘⇧G in any pane to try again", vim.log.levels.ERROR)
+    notify("Could not bring Claude back: press ⌘G in any pane to try again", vim.log.levels.ERROR)
     return false
   end
   os.remove(M.detached)
@@ -590,7 +593,7 @@ local function bring_back(quiet)
     M.V.report(nil) -- Claude shows its own state again
   end
   if not quiet then
-    rex({ "focus", M.pane })
+    rex({ "focus", "-s", M.pane, M.pane })
   end
   return true
 end
@@ -607,7 +610,7 @@ local function changed_files()
   return names
 end
 
--- Out of sight until the next ⌘G or ⌘⇧G: this pane detached (Claude must be in place
+-- Out of sight until the next ⌘G or Ctrl+G: this pane detached (Claude must be in place
 -- beside it), its windows back to the prompt pane's, the view's polling stopped.
 -- Files stay open, changed ones too, and are named. Without a Claude process to watch
 -- (nothing would end this Neovim later) it quits instead, as it always did.
@@ -624,7 +627,7 @@ local function hide()
     return false
   end
   M.mode = "hidden"
-  rex({ "focus", M.pane })
+  rex({ "focus", "-s", M.pane, M.pane })
   if M.V then
     M.V.pause()
   end
@@ -718,8 +721,9 @@ function M.send_and_close()
   end
 end
 
--- ⌘G (and Ctrl+G here). Beside Claude: back to Claude, the text into its box. In the
--- view: hide the prompt (text kept), or show it. Hidden: the prompt pane again.
+-- ⌘G (and Ctrl+G here, in the view only with CLAUDE_DRAFT_CTRL_G=prompt). Beside
+-- Claude: back to Claude, the text into its box. In the view: hide the prompt (text
+-- kept), or show it. Hidden: the prompt pane again.
 ---@return "ok"
 function M.prompt_key()
   if M.mode == "hidden" then
@@ -736,6 +740,22 @@ function M.prompt_key()
     M.focus_prompt()
   end
   return "ok"
+end
+
+-- Ctrl+G here: in the prompt (any mode) and in the conversation (normal mode; Ctrl+G on
+-- a selection there quotes it). With CLAUDE_DRAFT_CTRL_G at "view", the default
+-- (M.ctrl_g), and the view up: the view's own key, as Space v and Claude's Ctrl+G, so
+-- back to native with the prompt's text in Claude's box (while Claude asks, the prompt
+-- stays beside Claude with its text). Otherwise, in the prompt as ⌘G, in the
+-- conversation to the prompt.
+---@param from "prompt"|"conversation"
+function M.ctrl_g_key(from)
+  if M.mode == "view" and M.ctrl_g ~= "prompt" then
+    return M.view_key()
+  elseif from == "conversation" then
+    return M.focus_prompt()
+  end
+  return M.prompt_key()
 end
 
 -- Whether this pane is in one of the session's windows. A Rex that does not answer
@@ -787,8 +807,9 @@ local function closed_in_rex()
   return true
 end
 
--- ⌘⇧G (and Space v here). Beside Claude: the view. In the view: back to native, or,
--- with the view out of sight, the view again.
+-- Space v here, Ctrl+G (Claude's, and here in the view), the Rex action claude_view.
+-- Beside Claude: the view.
+-- In the view: back to native, or, with the view out of sight, the view again.
 ---@return "ok"|"closed"
 function M.view_key()
   if closed_in_rex() then
@@ -875,7 +896,7 @@ function M.find_claude(done)
     return ok and type(rec) == "table" and type(rec.sessionId) == "string" and rec or nil
   end
   vim.system(
-    { "rex", "block", "call", "-b", M.pane, "process" },
+    { "rex", "block", "call", "-s", M.pane, "-b", M.pane, "process" },
     { text = true },
     vim.schedule_wrap(function(r)
       local ok, info = pcall(vim.json.decode, r.stdout or "")
@@ -1056,8 +1077,8 @@ local function setup_prompt(buf)
   for _, mode in ipairs({ "n", "i", "v" }) do
     vim.keymap.set(mode, "<C-g>", function()
       vim.cmd("stopinsert")
-      M.prompt_key()
-    end, { buffer = buf, desc = "Prompt into Claude's box (in the view: hide it)" })
+      M.ctrl_g_key("prompt")
+    end, { buffer = buf, desc = "Prompt into Claude's box (in the view: back to Claude)" })
   end
   vim.keymap.set("n", "ZZ", M.send_and_close, { buffer = buf, desc = "Send and close" })
   vim.keymap.set("n", "ZQ", function()
@@ -1103,7 +1124,7 @@ local function setup_prompt(buf)
     end,
   })
 end
-
+M.setup_prompt = setup_prompt -- (for tests/tools/12-claude-draft.zsh)
 
 function M.start()
   _G.ClaudeDraft = M
@@ -1122,6 +1143,9 @@ function M.start()
     end
   end
   M.self = vim.env.REX_BLOCK
+  -- Claude's setting, passed on by bin/claude-draft: "view" unless it says "prompt".
+  local ctrl_g = vim.env.CLAUDE_DRAFT_CTRL_G or ""
+  M.ctrl_g = (ctrl_g == "" or ctrl_g == "view") and "view" or "prompt"
   M.session = vim.env.CLAUDE_DRAFT_SESSION ~= "" and vim.env.CLAUDE_DRAFT_SESSION or nil
   M.buf = api.nvim_get_current_buf()
   local buf = M.buf
@@ -1130,7 +1154,8 @@ function M.start()
 
   status_line()
 
-  -- ⌘G and ⌘⇧G pressed here: bin/claude-draft finds Claude's pane through this.
+  -- ⌘G (or the action claude_view) run here: bin/claude-draft finds Claude's pane
+  -- through this.
   local pane_file = M.self and (M.run .. "/" .. M.self:gsub("^block:", "") .. ".pane")
   if pane_file then
     vim.fn.writefile({ M.pane }, pane_file)

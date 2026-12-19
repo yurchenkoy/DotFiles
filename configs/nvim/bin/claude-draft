@@ -1,30 +1,38 @@
 #!/bin/sh
-# Claude Code's editor ($VISUAL and $EDITOR) for plain `claude` in a Rex pane, and the
-# two Rex keys around it (configs/rex/init.lua).
+# Claude Code's editor ($VISUAL and $EDITOR) for plain `claude` in a Rex pane, and
+# Rex's ⌘G around it (configs/rex/init.lua).
 #
 #   claude-draft FILE          (Claude's Ctrl+G) The text of the prompt box, which
-#                              Claude hands over in FILE, moves to the prompt in a
-#                              Neovim beside Claude's pane (one per Claude pane, started
-#                              the first time and kept, hidden in between, until Claude
-#                              quits); FILE is emptied and this returns at once, so
-#                              Claude's box is empty and Claude stays usable.
+#                              Claude hands over in FILE, moves to Claude's Neovim (one
+#                              per Claude pane, started the first time and kept, hidden
+#                              in between, until Claude quits): by default into the
+#                              prompt of the conversation view in Claude's place, as
+#                              --view below; with CLAUDE_DRAFT_CTRL_G=prompt into the
+#                              prompt beside Claude's pane, as --prompt. FILE is emptied
+#                              and this returns at once, so Claude's box is empty and
+#                              Claude stays usable.
 #   claude-draft --prompt BLOCK
 #                              (⌘G) BLOCK is Claude's pane or its Neovim. From Claude:
-#                              Claude's own Ctrl+G, so the box text comes along. From
-#                              the Neovim: the prompt back into Claude's box, or in the
-#                              view the prompt hidden or shown.
-#   claude-draft --view BLOCK  (⌘⇧G) From Claude: the conversation view in Claude's
-#                              place, the box text in the prompt; the prompt beside
-#                              it if it holds text, or as vim.g.claude_view_prompt
-#                              says (by default when the view is wide).
-#                              From the Neovim: the view, or back to native.
+#                              Claude's own Ctrl+G, so the box text comes along, and
+#                              the prompt beside Claude. From the Neovim: the prompt
+#                              back into Claude's box, or in the view the prompt hidden
+#                              or shown.
+#   claude-draft --view BLOCK  (Rex action claude_view, no key of its own) From Claude:
+#                              the conversation view in Claude's place, the box text in
+#                              the prompt; the prompt beside it if it holds text, or as
+#                              vim.g.claude_view_prompt says (by default when the view
+#                              is wide). From the Neovim: the view, or back to native.
 #
-# CLAUDE_DRAFT_CTRL_G, in Claude's environment (configs/zsh/common.zsh): unset, empty
-# or "prompt", Ctrl+G is as above. "view" (experimental): a typed Ctrl+G does what
-# ⌘⇧G does from Claude, and one typed in Claude while its view is up (Claude out of
-# sight, as on a tablet whose typing stays in Claude's pane) brings Claude back, the
-# prompt's text put before what its box holds. ⌘G still opens the prompt beside: its
-# --prompt call leaves a marker (want-prompt) that the editor call after it takes.
+# CLAUDE_DRAFT_CTRL_G, in Claude's environment (configs/zsh/common.zsh): "view" (also
+# when unset or empty): a typed Ctrl+G does what --view does from Claude, and one typed
+# in Claude while its view is up (Claude out of sight, as on a tablet whose typing
+# stays in Claude's pane) brings Claude back, the prompt's text put before what its box
+# holds. ⌘G still opens the prompt beside: its --prompt call leaves a marker
+# (want-prompt) that the editor call after it takes. Ctrl+G in the view's Neovim then
+# goes back to Claude too. "prompt": a typed Ctrl+G does what ⌘G does, the prompt
+# beside Claude, and in the view's Neovim it hides or shows the prompt. The Neovim
+# gets the setting from here, when this starts it (from Claude's Ctrl+G, so with
+# Claude's environment).
 #
 # The Neovim side is lua/claude_draft/. Anything else this is run on as an editor
 # (/memory on a CLAUDE.md, a run outside Rex) gets plain Neovim, which Claude waits
@@ -72,8 +80,10 @@ fail() { # set-up failed: an editor falls back to plain Neovim
 
 # configs/nvim of the checkout this script is in, so a worktree tries its own Lua.
 here=$(cd "$(dirname -- "$0")/.." && pwd -P)
-# Sockets: a short path (macOS allows about 104 bytes, $TMPDIR is long).
-run=/tmp/claude-draft-$(id -u)
+# Sockets: a short path (macOS allows about 104 bytes, $TMPDIR is long). The tests
+# (tests/tools/12-claude-draft.zsh) give one of their own in CLAUDE_DRAFT_RUN, which
+# is also how this passes it to the Neovim.
+run=${CLAUDE_DRAFT_RUN:-/tmp/claude-draft-$(id -u)}
 mkdir -m 700 "$run" 2>/dev/null
 # (Only a folder of this user's own: anyone can create names in /tmp.)
 # shellcheck disable=SC2012 # (a fixed name, no odd characters)
@@ -86,18 +96,21 @@ talk() { # an expression evaluated in the Neovim at socket $1
 }
 
 # A Claude moved aside for its view, whose Neovim went without bringing it back,
-# comes back beside the pane ⌘⇧G was pressed in; that is all ⌘⇧G does then.
-if [ "$mode" = view ]; then
+# comes back beside the pane ⌘G (or the action claude_view) was run in; that is all
+# the key does then.
+# (Every rex call that names a pane also names it as the session, -s: without it Rex
+# looks for the pane only in the caller's own session.)
+if [ "$mode" != edit ]; then
   back=
   for rec in "$run"/*.detached; do
     [ -f "$rec" ] || continue
     lost=$(basename -- "$rec" .detached)
     [ -S "$run/$lost.sock" ] && [ "$(talk "$run/$lost.sock" 1)" = 1 ] && continue
-    if rex block inspect "block:$lost" >/dev/null 2>&1; then
+    if rex block inspect -s "block:$lost" "block:$lost" >/dev/null 2>&1; then
       rex api call -s "$pane" session.move_block \
         "{\"session_id\":\"$(cat -- "$rec")\",\"block_id\":\"block:$lost\",\"anchor_block_id\":\"$pane\"}" \
         >/dev/null 2>&1 || continue
-      rex focus "block:$lost" >/dev/null 2>&1
+      rex focus -s "block:$lost" "block:$lost" >/dev/null 2>&1
       back=1
     fi
     rm -f -- "$rec"
@@ -125,7 +138,7 @@ fresh() { # $1 exists and is under 5 seconds old
   [ -n "$since" ] && [ $(($(date +%s) - since)) -lt 5 ]
 }
 claude_state() {
-  rex block call -b "$pane" program_status 2>/dev/null |
+  rex block call -s "$pane" -b "$pane" program_status 2>/dev/null |
     sed -n 's/.*"state":"\([a-z]*\)"[^}]*"app":"claude-code".*/\1/p'
 }
 
@@ -149,29 +162,30 @@ if [ "$mode" != edit ]; then
   [ -n "$state" ] || fail "no Claude in $pane"
   if [ "$state" != blocked ]; then
     [ "$mode" = view ] && : >"$want_view"
-    [ "$mode" = prompt ] && : >"$want_prompt" # (read with CLAUDE_DRAFT_CTRL_G=view)
-    rex send-key -b "$pane" ctrl+g >/dev/null 2>&1 || fail "could not reach Claude"
+    [ "$mode" = prompt ] && : >"$want_prompt" # (read by a typed Ctrl+G set to "view")
+    rex send-key -s "$pane" -b "$pane" ctrl+g >/dev/null 2>&1 || fail "could not reach Claude"
     exit 0
   fi
   [ "$mode" = prompt ] && fail "Claude is asking a question: answer it first"
-  # ⌘⇧G while Claude asks: the view without the box text.
+  # The action claude_view while Claude asks: the view without the box text.
   if alive; then
     ask "luaeval('ClaudeDraft.view_key()')" >/dev/null
     exit 0
   fi
 fi
 
-# Claude's Ctrl+G, or ⌘⇧G straight from it (want_view, left just now).
+# Claude's Ctrl+G, or the action claude_view straight from it (want_view, left just now).
 how=
 if fresh "$want_view"; then how=view; fi
 rm -f -- "$want_view"
 [ "$mode" = view ] && how=view
 
-# CLAUDE_DRAFT_CTRL_G=view: a typed Ctrl+G as ⌘⇧G from Claude (not the one ⌘G sends,
-# nor while Claude asks). Typed while the view is up: the prompt's text, then the box's,
-# into Claude's box (this editor's answer), the prompt emptied, and back to native
-# through the view's own key (ClaudeDraft.view_key), which also knows a pane closed in Rex.
-if [ "${CLAUDE_DRAFT_CTRL_G:-}" = view ] && [ "$mode" = edit ]; then
+# CLAUDE_DRAFT_CTRL_G=view, the default (unset or empty too): a typed Ctrl+G opens the
+# view (not the one ⌘G sends, nor while Claude asks). Typed while the view is up: the
+# prompt's text, then the box's, into Claude's box (this editor's answer), the prompt
+# emptied, and back to native through the view's own key (ClaudeDraft.view_key), which
+# also knows a pane closed in Rex. "prompt": none of this, the prompt beside Claude.
+if [ "${CLAUDE_DRAFT_CTRL_G:-view}" = view ] && [ "$mode" = edit ]; then
   if ! fresh "$want_prompt" && [ "$(claude_state)" != blocked ]; then how=view; fi
   rm -f -- "$want_prompt"
   if [ "$how" = view ] && alive && [ "$(ask "luaeval('ClaudeDraft.mode')")" = view ]; then
@@ -244,11 +258,11 @@ rm -f -- "$sock"
 if [ "$mode" = edit ]; then
   cwd=$PWD
 else
-  cwd=$(rex block call -b "$pane" process 2>/dev/null | sed -n 's/.*"foreground":{[^}]*"cwd":"\([^"]*\)".*/\1/p')
+  cwd=$(rex block call -s "$pane" -b "$pane" process 2>/dev/null | sed -n 's/.*"foreground":{[^}]*"cwd":"\([^"]*\)".*/\1/p')
   [ -d "$cwd" ] || cwd=$HOME
 fi
 
-session=$(rex block inspect "$pane" 2>/dev/null | sed -n 's/^session: //p')
+session=$(rex block inspect -s "$pane" "$pane" 2>/dev/null | sed -n 's/^session: //p')
 [ -n "$session" ] || give_back
 
 # The Neovim starts in a pane out of sight (detached) and, once it has drawn, places
@@ -264,6 +278,7 @@ command=
 for word in env "CLAUDE_DRAFT_PANE=$pane" "CLAUDE_DRAFT_RUN=$run" \
   "CLAUDE_DRAFT_LUA=$here/lua/claude_draft/init.lua" "CLAUDE_DRAFT_START=$how" \
   "CLAUDE_DRAFT_SESSION=$session" "CLAUDE_DRAFT_WIDE=${CLAUDE_DRAFT_WIDE:-160}" \
+  "CLAUDE_DRAFT_CTRL_G=${CLAUDE_DRAFT_CTRL_G:-view}" \
   nvim -n --listen "$sock" -c 'lua dofile(vim.env.CLAUDE_DRAFT_LUA).start()' -- "$run/$id/Prompt.md"; do
   command=${command:+$command,}$(js "$word")
 done

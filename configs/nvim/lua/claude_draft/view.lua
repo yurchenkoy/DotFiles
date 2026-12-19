@@ -8,9 +8,10 @@
 -- and the folder), and from that ~/.claude/projects/*/<session-id>.jsonl. Text shows
 -- once Claude has written it there, at the end of each reply step, not as it streams.
 --
--- Keys in the view: q back to Claude, ⌘G or Ctrl+G to the prompt, Ctrl+G on a
--- selection quotes it there, gd follows a link (here, Ctrl+O back), t tools in full or
--- in one line, ]] [[ from prompt to prompt, ⌘⇧G (Rex) or Space v back to Claude.
+-- Keys in the view: q, Ctrl+G or Space v back to Claude (Ctrl+G to the prompt instead
+-- with CLAUDE_DRAFT_CTRL_G=prompt), ⌘G to the prompt, Ctrl+G on a selection quotes it
+-- there, gd follows a link (here, Ctrl+O back), t tools in full or in one line, ]] [[
+-- from prompt to prompt.
 
 local api, uv = vim.api, vim.uv
 
@@ -82,7 +83,7 @@ return function(M)
   end
 
   local function status()
-    vim.system({ "rex", "block", "call", "-b", M.pane, "program_status" }, { text = true }, function(r)
+    vim.system({ "rex", "block", "call", "-s", M.pane, "-b", M.pane, "program_status" }, { text = true }, function(r)
       local state, claude = "gone", nil
       if r.code == 0 then
         state = "none"
@@ -102,7 +103,7 @@ return function(M)
           V.state = state
           vim.cmd.redrawstatus({ bang = true })
           if state == "blocked" and was and M.mode == "view" then
-            M.notify("Claude is asking: ⌘⇧G to answer", vim.log.levels.WARN)
+            M.notify("Claude is asking: Space v to answer", vim.log.levels.WARN)
           end
         end
       end)
@@ -256,8 +257,8 @@ return function(M)
     map("n", "ZQ", native, "Back to Claude")
     map("n", "ZZ", M.send_and_close, "Send the prompt, back to Claude")
     map("n", "<C-g>", function()
-      M.focus_prompt()
-    end, "Go to the prompt")
+      M.ctrl_g_key("conversation")
+    end, "Back to Claude (CLAUDE_DRAFT_CTRL_G=prompt: to the prompt)")
     map("x", "<C-g>", quote, "Quote into the prompt")
     map("n", "gd", follow_link, "Follow the link (Ctrl+O back)")
     map("n", "t", function()
@@ -360,7 +361,7 @@ return function(M)
   -- conversation's name; while Claude asks, how to answer.
   function V.status_text()
     if V.state == "blocked" then
-      return "󰚩 Claude is asking · ⌘⇧G to answer"
+      return "󰚩 Claude is asking · Space v to answer"
     end
     local label = LABEL[V.state or ""] or { "ClaudeReaderStatus", "…" }
     local name = V.name and (" · " .. V.name:gsub("%%", "%%%%")) or ""

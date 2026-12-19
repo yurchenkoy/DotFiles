@@ -11,9 +11,9 @@ vim.filetype.add({
 -- C++ syntax are used for every header
 vim.g.c_syntax_for_h = true
 
--- Claude's conversation view (⌘⇧G, lua/claude_draft/): does it open with the prompt
--- beside it? "wide": when the view has at least 160 columns (Claude's pane and its
--- prompt pane together), else the view alone; true: always; false: never. Either way
+-- Claude's conversation view (Ctrl+G in Claude, lua/claude_draft/): does it open with
+-- the prompt beside it? "wide": when the view has at least 160 columns (Claude's pane
+-- and its prompt pane together), else the view alone; true: always; false: never. Either way
 -- ⌘G shows or hides the prompt there, and a prompt that already holds text (Claude's
 -- box had some) is always shown.
 vim.g.claude_view_prompt = "wide"
