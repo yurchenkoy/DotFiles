@@ -28,8 +28,11 @@
 # in Claude while its view is up (Claude out of sight, as on a tablet whose typing
 # stays in Claude's pane) brings Claude back, the prompt's text put before what its box
 # holds. ⌘G still opens the prompt beside: its --prompt call leaves a marker
-# (want-prompt) that the editor call after it takes. "prompt": a typed Ctrl+G does what
-# ⌘G does, the prompt beside Claude.
+# (want-prompt) that the editor call after it takes. Ctrl+G in the view's Neovim then
+# goes back to Claude too. "prompt": a typed Ctrl+G does what ⌘G does, the prompt
+# beside Claude, and in the view's Neovim it hides or shows the prompt. The Neovim
+# gets the setting from here, when this starts it (from Claude's Ctrl+G, so with
+# Claude's environment).
 #
 # The Neovim side is lua/claude_draft/. Anything else this is run on as an editor
 # (/memory on a CLAUDE.md, a run outside Rex) gets plain Neovim, which Claude waits
@@ -275,6 +278,7 @@ command=
 for word in env "CLAUDE_DRAFT_PANE=$pane" "CLAUDE_DRAFT_RUN=$run" \
   "CLAUDE_DRAFT_LUA=$here/lua/claude_draft/init.lua" "CLAUDE_DRAFT_START=$how" \
   "CLAUDE_DRAFT_SESSION=$session" "CLAUDE_DRAFT_WIDE=${CLAUDE_DRAFT_WIDE:-160}" \
+  "CLAUDE_DRAFT_CTRL_G=${CLAUDE_DRAFT_CTRL_G:-view}" \
   nvim -n --listen "$sock" -c 'lua dofile(vim.env.CLAUDE_DRAFT_LUA).start()' -- "$run/$id/Prompt.md"; do
   command=${command:+$command,}$(js "$word")
 done

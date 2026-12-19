@@ -4,7 +4,7 @@
 # empty or "view"), the prompt with CLAUDE_DRAFT_CTRL_G=prompt, and the prompt after ⌘G
 # (its want-prompt marker); ⌘G brings back a Claude whose view's Neovim went; every rex
 # call that names a pane names it as the session too (-s), as Rex finds a pane of another
-# session only then.
+# session only then; and Ctrl+G inside Claude's Neovim, in a headless Neovim.
 source "$TESTS/lib-tools.zsh"
 # The case folder as tools_case makes it, with only the tools this script uses (also on
 # macOS, which has no flock or setsid).
@@ -49,10 +49,10 @@ started() { # how the Neovim was told to start: view or empty (the prompt)
 # Every rex call that names a pane with -b, or as the target of inspect, focus or close,
 # names the same pane with -s.
 all_scoped() {
-  local line
+  local line target s i; local -a w
   while IFS= read -r line; do
     [[ $line == "rex "* ]] || continue
-    local -a w=(${=line}); local target= s= i
+    w=(${=line}); target=; s=
     for (( i = 2; i <= ${#w}; i++ )); do
       case ${w[i]} in
         -b) target=${w[i+1]} ;;
@@ -137,3 +137,59 @@ trun REX_BLOCK=block:claude1 CLAUDE_DRAFT_RUN="$RUN" "$S" "$T/CLAUDE.md"
 assert_rc 0
 called "^nvim $T/CLAUDE.md\$"
 not_called '^rex '
+
+# 9. The setting goes on to the Neovim: "view" when unset, "prompt" as set.
+fresh_case; editor "x"
+called '^rex api call -s block:claude1 session.new_block .*"CLAUDE_DRAFT_CTRL_G=view"'
+fresh_case; editor "x" CLAUDE_DRAFT_CTRL_G=prompt
+called '^rex api call -s block:claude1 session.new_block .*"CLAUDE_DRAFT_CTRL_G=prompt"'
+
+# 10. Ctrl+G inside Claude's Neovim (lua/claude_draft/init.lua), in a real headless
+#     Neovim with nothing else loaded; what the key would do (view_key, prompt_key,
+#     focus_prompt) is recorded, not done. With the setting "view" and the view up,
+#     Ctrl+G in the prompt (normal, insert, visual) and in the conversation (normal) is
+#     the view's key, back to Claude; otherwise in the prompt ⌘G's key, and in the
+#     conversation to the prompt. Columns: setting, mode, prompt n i v, conversation.
+NVIM_REAL="$(whence -p nvim)" || fail "no nvim on this machine for the Neovim side"
+cat > "$T/ctrlg.lua" <<'LUA'
+local M = dofile(vim.env.CD_LUA)
+local got
+for _, name in ipairs({ "view_key", "prompt_key", "focus_prompt" }) do
+  M[name] = function()
+    got = name
+    return "ok"
+  end
+end
+M.group = vim.api.nvim_create_augroup("ClaudeDraftTest", { clear = true })
+M.buf = vim.api.nvim_get_current_buf()
+M.setup_prompt(M.buf)
+local function press(keys)
+  got = "nothing"
+  vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(keys, true, false, true), "x", false)
+  vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "x", false)
+  return got
+end
+local out = {}
+for _, setting in ipairs({ "view", "prompt" }) do
+  for _, mode in ipairs({ "view", "prompt", "hidden" }) do
+    M.ctrl_g, M.mode = setting, mode
+    local row = { setting, mode, press("<C-g>"), press("i<C-g>"), press("v<C-g>") }
+    got = "nothing"
+    M.ctrl_g_key("conversation")
+    row[#row + 1] = got
+    out[#out + 1] = table.concat(row, " ")
+  end
+end
+io.stdout:write(table.concat(out, "\n") .. "\n")
+vim.cmd("qa!")
+LUA
+OUT="$(cd "$T" && CD_LUA="$REPO/configs/nvim/lua/claude_draft/init.lua" NVIM_LOG_FILE="$T/nvim.log" \
+  "$NVIM_REAL" --headless --clean -c "luafile $T/ctrlg.lua" 2>&1)"
+assert_eq "Ctrl+G inside Claude's Neovim" "$OUT" "view view view_key view_key view_key view_key
+view prompt prompt_key prompt_key prompt_key focus_prompt
+view hidden prompt_key prompt_key prompt_key focus_prompt
+prompt view prompt_key prompt_key prompt_key focus_prompt
+prompt prompt prompt_key prompt_key prompt_key focus_prompt
+prompt hidden prompt_key prompt_key prompt_key focus_prompt"
+grep -q 'M.ctrl_g_key("conversation")' "$REPO/configs/nvim/lua/claude_draft/view.lua" \
+  || fail "the conversation's Ctrl+G (view.lua) does not go through M.ctrl_g_key"

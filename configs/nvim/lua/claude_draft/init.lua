@@ -7,9 +7,10 @@
 --   * view:   this Neovim has Claude's place, holding the conversation (view.lua) and
 --             the prompt; Claude's pane runs out of sight (detached) until it is back.
 --
--- ⌘G (Rex) is about the prompt; Claude's own Ctrl+G opens the view (with
--- CLAUDE_DRAFT_CTRL_G=prompt in Claude's environment it does what ⌘G does; see
--- bin/claude-draft), and Space v here goes to the view and back. Whether the view opens
+-- ⌘G (Rex) is about the prompt; Claude's own Ctrl+G opens the view, and Ctrl+G here
+-- in the view goes back to Claude (M.ctrl_g_key); Space v here goes to the view and
+-- back. With CLAUDE_DRAFT_CTRL_G=prompt in Claude's environment (bin/claude-draft
+-- passes it on) Ctrl+G does what ⌘G does, in Claude and here. Whether the view opens
 -- with the prompt beside it is the setting vim.g.claude_view_prompt
 -- (lua/config/options.lua); ⌘G shows or hides it there.
 --
@@ -720,8 +721,9 @@ function M.send_and_close()
   end
 end
 
--- ⌘G (and Ctrl+G here). Beside Claude: back to Claude, the text into its box. In the
--- view: hide the prompt (text kept), or show it. Hidden: the prompt pane again.
+-- ⌘G (and Ctrl+G here, in the view only with CLAUDE_DRAFT_CTRL_G=prompt). Beside
+-- Claude: back to Claude, the text into its box. In the view: hide the prompt (text
+-- kept), or show it. Hidden: the prompt pane again.
 ---@return "ok"
 function M.prompt_key()
   if M.mode == "hidden" then
@@ -738,6 +740,22 @@ function M.prompt_key()
     M.focus_prompt()
   end
   return "ok"
+end
+
+-- Ctrl+G here: in the prompt (any mode) and in the conversation (normal mode; Ctrl+G on
+-- a selection there quotes it). With CLAUDE_DRAFT_CTRL_G at "view", the default
+-- (M.ctrl_g), and the view up: the view's own key, as Space v and Claude's Ctrl+G, so
+-- back to native with the prompt's text in Claude's box (while Claude asks, the prompt
+-- stays beside Claude with its text). Otherwise, in the prompt as ⌘G, in the
+-- conversation to the prompt.
+---@param from "prompt"|"conversation"
+function M.ctrl_g_key(from)
+  if M.mode == "view" and M.ctrl_g ~= "prompt" then
+    return M.view_key()
+  elseif from == "conversation" then
+    return M.focus_prompt()
+  end
+  return M.prompt_key()
 end
 
 -- Whether this pane is in one of the session's windows. A Rex that does not answer
@@ -789,7 +807,8 @@ local function closed_in_rex()
   return true
 end
 
--- Space v here, Claude's Ctrl+G, the Rex action claude_view. Beside Claude: the view.
+-- Space v here, Ctrl+G (Claude's, and here in the view), the Rex action claude_view.
+-- Beside Claude: the view.
 -- In the view: back to native, or, with the view out of sight, the view again.
 ---@return "ok"|"closed"
 function M.view_key()
@@ -1058,8 +1077,8 @@ local function setup_prompt(buf)
   for _, mode in ipairs({ "n", "i", "v" }) do
     vim.keymap.set(mode, "<C-g>", function()
       vim.cmd("stopinsert")
-      M.prompt_key()
-    end, { buffer = buf, desc = "Prompt into Claude's box (in the view: hide it)" })
+      M.ctrl_g_key("prompt")
+    end, { buffer = buf, desc = "Prompt into Claude's box (in the view: back to Claude)" })
   end
   vim.keymap.set("n", "ZZ", M.send_and_close, { buffer = buf, desc = "Send and close" })
   vim.keymap.set("n", "ZQ", function()
@@ -1105,7 +1124,7 @@ local function setup_prompt(buf)
     end,
   })
 end
-
+M.setup_prompt = setup_prompt -- (for tests/tools/12-claude-draft.zsh)
 
 function M.start()
   _G.ClaudeDraft = M
@@ -1124,6 +1143,9 @@ function M.start()
     end
   end
   M.self = vim.env.REX_BLOCK
+  -- Claude's setting, passed on by bin/claude-draft: "view" unless it says "prompt".
+  local ctrl_g = vim.env.CLAUDE_DRAFT_CTRL_G or ""
+  M.ctrl_g = (ctrl_g == "" or ctrl_g == "view") and "view" or "prompt"
   M.session = vim.env.CLAUDE_DRAFT_SESSION ~= "" and vim.env.CLAUDE_DRAFT_SESSION or nil
   M.buf = api.nvim_get_current_buf()
   local buf = M.buf
