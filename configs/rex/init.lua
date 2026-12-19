@@ -78,10 +78,12 @@ rex.bind("cmd+shift+f", "pane.zoom")
 
 -- Claude's prompt and conversation view (configs/nvim/bin/claude-draft; the Neovim
 -- side is lua/claude_draft/). ⌘G: the prompt in a Neovim beside Claude, or back into
--- Claude's box. ⌘⇧G: the view in Claude's place, or back; whether the prompt opens
--- beside it is vim.g.claude_view_prompt (nvim lua/config/options.lua). The Neovim is
--- one per Claude pane, kept out of sight in native until Claude quits.
--- In any other pane the keys keep their Rex meaning, Find Next and Find Previous.
+-- Claude's box. The view in Claude's place is Claude's own Ctrl+G (the script, setting
+-- CLAUDE_DRAFT_CTRL_G); the action claude_view (no key; the palette, and the scenario
+-- test) does the same from Rex. Whether the prompt opens beside the view is
+-- vim.g.claude_view_prompt (nvim lua/config/options.lua). The Neovim is one per Claude
+-- pane, kept out of sight in native until Claude quits.
+-- In any other pane ⌘G keeps its Rex meaning, Find Next.
 -- The script runs through a login shell, for the PATH that has nvim.
 local claude_uid
 local function claude_run_dir()
@@ -105,7 +107,7 @@ local function claude_owns(block)
       return true
     end
   end
-  -- A Claude left out of sight by its view: ⌘⇧G anywhere brings it back.
+  -- A Claude left out of sight by its view: ⌘G anywhere brings it back.
   local lost = rex.exec({ "sh", "-c", 'ls "$1"/*.detached', "sh", claude_run_dir() })
   return lost and lost.ok and lost.stdout ~= ""
 end
@@ -138,7 +140,6 @@ rex.action({
   name = "claude_view",
   title = "Claude: Conversation View",
   args = { block = "string?", script = "string?" },
-  run = claude_key("view", "client.find.previous"),
+  run = claude_key("view"),
 })
 rex.bind("cmd+g", "claude_prompt") -- (elsewhere: Find Next)
-rex.bind("cmd+shift+g", "claude_view") -- (elsewhere: Find Previous; Go to Directory is in the palette)

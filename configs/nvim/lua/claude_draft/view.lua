@@ -10,7 +10,7 @@
 --
 -- Keys in the view: q back to Claude, ⌘G or Ctrl+G to the prompt, Ctrl+G on a
 -- selection quotes it there, gd follows a link (here, Ctrl+O back), t tools in full or
--- in one line, ]] [[ from prompt to prompt, ⌘⇧G (Rex) or Space v back to Claude.
+-- in one line, ]] [[ from prompt to prompt, Space v back to Claude.
 
 local api, uv = vim.api, vim.uv
 
@@ -102,7 +102,7 @@ return function(M)
           V.state = state
           vim.cmd.redrawstatus({ bang = true })
           if state == "blocked" and was and M.mode == "view" then
-            M.notify("Claude is asking: ⌘⇧G to answer", vim.log.levels.WARN)
+            M.notify("Claude is asking: Space v to answer", vim.log.levels.WARN)
           end
         end
       end)
@@ -360,7 +360,7 @@ return function(M)
   -- conversation's name; while Claude asks, how to answer.
   function V.status_text()
     if V.state == "blocked" then
-      return "󰚩 Claude is asking · ⌘⇧G to answer"
+      return "󰚩 Claude is asking · Space v to answer"
     end
     local label = LABEL[V.state or ""] or { "ClaudeReaderStatus", "…" }
     local name = V.name and (" · " .. V.name:gsub("%%", "%%%%")) or ""

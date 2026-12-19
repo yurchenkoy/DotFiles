@@ -1,15 +1,17 @@
 -- Claude's Neovim: one per plain `claude` in a Rex pane, started by bin/claude-draft
--- on the first ⌘G or ⌘⇧G and kept until Claude quits. Three states:
+-- on the first ⌘G or Ctrl+G and kept until Claude quits. Three states:
 --
 --   * hidden: Claude alone on screen; this Neovim's pane runs out of sight
---             (detached), with its buffers, until ⌘G or ⌘⇧G shows it again.
+--             (detached), with its buffers, until ⌘G or Ctrl+G shows it again.
 --   * prompt: this Neovim is a pane beside Claude holding the prompt.
 --   * view:   this Neovim has Claude's place, holding the conversation (view.lua) and
 --             the prompt; Claude's pane runs out of sight (detached) until it is back.
 --
--- ⌘G (Rex) is about the prompt, ⌘⇧G about the view; Ctrl+G is Claude's own key and
--- does what ⌘G does. Whether the view opens with the prompt beside it is the setting
--- vim.g.claude_view_prompt (lua/config/options.lua); ⌘G shows or hides it there.
+-- ⌘G (Rex) is about the prompt; Claude's own Ctrl+G opens the view (with
+-- CLAUDE_DRAFT_CTRL_G=prompt in Claude's environment it does what ⌘G does; see
+-- bin/claude-draft), and Space v here goes to the view and back. Whether the view opens
+-- with the prompt beside it is the setting vim.g.claude_view_prompt
+-- (lua/config/options.lua); ⌘G shows or hides it there.
 --
 -- The prompt's text lives in the prompt buffer while this Neovim runs; closing the
 -- prompt on purpose puts it into Claude's prompt box and hides this Neovim, :q! and
@@ -532,7 +534,7 @@ function M.to_view()
     notify("Could not move Claude aside: " .. err, vim.log.levels.ERROR)
     return undo("prompt")
   end
-  -- On record until Claude is back: ⌘⇧G brings it back from anywhere if this Neovim
+  -- On record until Claude is back: ⌘G brings it back from anywhere if this Neovim
   -- goes without doing so (bin/claude-draft).
   vim.fn.writefile({ M.session }, M.detached)
   M.mode = "view"
@@ -581,7 +583,7 @@ local function bring_back(quiet)
     end
   end
   if not ok then
-    notify("Could not bring Claude back: press ⌘⇧G in any pane to try again", vim.log.levels.ERROR)
+    notify("Could not bring Claude back: press ⌘G in any pane to try again", vim.log.levels.ERROR)
     return false
   end
   os.remove(M.detached)
@@ -607,7 +609,7 @@ local function changed_files()
   return names
 end
 
--- Out of sight until the next ⌘G or ⌘⇧G: this pane detached (Claude must be in place
+-- Out of sight until the next ⌘G or Ctrl+G: this pane detached (Claude must be in place
 -- beside it), its windows back to the prompt pane's, the view's polling stopped.
 -- Files stay open, changed ones too, and are named. Without a Claude process to watch
 -- (nothing would end this Neovim later) it quits instead, as it always did.
@@ -787,8 +789,8 @@ local function closed_in_rex()
   return true
 end
 
--- ⌘⇧G (and Space v here). Beside Claude: the view. In the view: back to native, or,
--- with the view out of sight, the view again.
+-- Space v here, Claude's Ctrl+G, the Rex action claude_view. Beside Claude: the view.
+-- In the view: back to native, or, with the view out of sight, the view again.
 ---@return "ok"|"closed"
 function M.view_key()
   if closed_in_rex() then
@@ -1130,7 +1132,8 @@ function M.start()
 
   status_line()
 
-  -- ⌘G and ⌘⇧G pressed here: bin/claude-draft finds Claude's pane through this.
+  -- ⌘G (or the action claude_view) run here: bin/claude-draft finds Claude's pane
+  -- through this.
   local pane_file = M.self and (M.run .. "/" .. M.self:gsub("^block:", "") .. ".pane")
   if pane_file then
     vim.fn.writefile({ M.pane }, pane_file)
