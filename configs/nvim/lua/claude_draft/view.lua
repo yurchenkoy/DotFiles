@@ -28,6 +28,7 @@ local TAIL = 2 * 1024 * 1024
 local STEP = 1024 * 1024
 local STEP_MS = 8
 local PAUSE_MS = 20 -- between turns: the event loop idles, and takes in keys
+local START_MS = 300 -- after the tail is shown: the first keys in the view come first
 
 ---@param M table init.lua
 return function(M)
@@ -75,7 +76,7 @@ return function(M)
       V.loading = nil
       swap(full)
     end
-    vim.defer_fn(step, 0)
+    vim.defer_fn(step, START_MS)
   end
 
   local function follow(rec)
