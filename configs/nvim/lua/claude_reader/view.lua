@@ -23,6 +23,10 @@ local M = {}
 -- (see View:to_end).
 local AGAIN_MS = 200
 
+-- Lines new in one draw from which treesitter parses the whole buffer at once (see
+-- View:draw).
+local FULL_PARSE = 200
+
 local ns = api.nvim_create_namespace("claude_reader")
 -- Marks the first line of every prompt, for ]] and [[.
 local ns_turns = api.nvim_create_namespace("claude_reader_turns")
@@ -338,6 +342,17 @@ function View:draw()
     vim.bo[buf].modifiable = true
     api.nvim_buf_set_lines(buf, start + same, -1, false, vim.list_slice(lines, same + 1))
     vim.bo[buf].modifiable = false
+    -- Many lines new (the first draw, another conversation, t): treesitter parses them
+    -- all now. Otherwise, at the next redraw, Neovim asks the highlighter row by row
+    -- whether a line is hidden (the markdown query hides code fences), and each ask
+    -- parses again: 6 s for 2,830 lines, against 90 ms for one parse of them all. Not
+    -- for a few lines (a reply coming in): their asks are cheap, a parse of all is not.
+    if #lines - same > FULL_PARSE then
+      local ok, parser = pcall(vim.treesitter.get_parser, buf)
+      if ok and parser then
+        pcall(parser.parse, parser, true)
+      end
+    end
   end
 
   api.nvim_buf_clear_namespace(buf, ns, start, -1)
