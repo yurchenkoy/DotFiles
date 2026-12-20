@@ -64,19 +64,31 @@ local CHUNK = 4 * 1024 * 1024
 ---@field cache? claude_reader.Entry[]
 ---@field named? string the title the person gave the session
 ---@field summed? string the title Claude Code gave it
+---@field skip? boolean read from the middle of a line: drop up to the first newline
 local Transcript = {}
 Transcript.__index = Transcript
 
+-- With tail, only the last tail bytes of the file as it is now (from the first row
+-- that starts in them), and what is appended later: the newest part of a long
+-- conversation at once. Rows whose parent is in the part not read start a tree of
+-- their own (see add), so the live conversation shows from the earliest of its rows
+-- read.
 ---@param path string
+---@param tail? integer
 ---@return claude_reader.Transcript
-function M.open(path)
+function M.open(path, tail)
   local self = setmetatable({ path = path }, Transcript)
   self:reset()
+  local stat = tail and uv.fs_stat(path)
+  if stat and stat.size > tail then
+    -- (From the byte before, so a row that starts right at the cut is kept.)
+    self.offset, self.skip = stat.size - tail - 1, true
+  end
   return self
 end
 
 function Transcript:reset()
-  self.offset, self.partial = 0, ""
+  self.offset, self.partial, self.skip = 0, "", nil
   self.parents, self.nodes, self.messages, self.message_of, self.results = {}, {}, {}, {}, {}
   self.roots, self.trees, self.tree, self.cache = {}, {}, nil, nil
   self.kids, self.stamps, self.answers, self.newest, self.pin = {}, {}, {}, "", nil
@@ -371,26 +383,34 @@ function Transcript:add(line)
   end
 end
 
--- Read what was appended since the last poll. Returns true if anything was.
----@return boolean
-function Transcript:poll()
+-- Read what was appended since the last poll, or with max at most max bytes of it.
+-- Returns true if anything was, and true again if there is more to read.
+---@param max? integer
+---@return boolean changed, boolean more
+function Transcript:poll(max)
   local fd = uv.fs_open(self.path, "r", 0)
   if not fd then
-    return false -- not written before the first prompt
+    return false, false -- not written before the first prompt
   end
   local stat = uv.fs_fstat(fd)
   local size = stat and stat.size or 0
   if size < self.offset then
     self:reset() -- replaced by a shorter file: start over
   end
+  local stop = max and math.min(size, self.offset + max) or size
   local changed = false
-  while self.offset < size do
-    local chunk = uv.fs_read(fd, math.min(CHUNK, size - self.offset), self.offset)
+  while self.offset < stop do
+    local chunk = uv.fs_read(fd, math.min(CHUNK, stop - self.offset), self.offset)
     if not chunk or chunk == "" then
       break
     end
     self.offset = self.offset + #chunk
     local data = self.partial .. chunk
+    if self.skip then
+      local nl = data:find("\n", 1, true)
+      data = nl and data:sub(nl + 1) or ""
+      self.skip = not nl or nil
+    end
     -- Rows are only complete up to the last newline; the rest waits for the next read.
     local last = #data
     while last > 0 and data:byte(last) ~= 10 do
@@ -406,7 +426,7 @@ function Transcript:poll()
   if changed then
     self.cache = nil
   end
-  return changed
+  return changed, self.offset < size
 end
 
 -- What the conversation is called: the name the person gave it, Claude Code's title for

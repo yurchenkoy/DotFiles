@@ -21,6 +21,13 @@ local reader = require("claude_reader.view")
 local TICK = 250 -- ms between looks at the transcript
 local STATUS_EVERY = 4 -- ticks between asking Rex what Claude does
 local SESSION_EVERY = 12 -- ticks between looking which session runs
+-- A transcript longer than TAIL bytes is shown from its last TAIL bytes at once, while
+-- the whole of it is read in slices of STEP bytes, STEP_MS per turn of the event loop
+-- (a 168 MB one takes about 0.9 s, which read in one go held up every key).
+local TAIL = 2 * 1024 * 1024
+local STEP = 1024 * 1024
+local STEP_MS = 8
+local PAUSE_MS = 20 -- between turns: the event loop idles, and takes in keys
 
 ---@param M table init.lua
 return function(M)
@@ -29,6 +36,47 @@ return function(M)
 
   -- The session running in Claude's pane (init.lua finds it).
   local find_session = M.find_claude
+
+  -- The whole transcript in the tail's place, once read: windows that follow the
+  -- conversation stay at its end, the others on the same line counted from the end.
+  local function swap(full)
+    full:poll() -- (what was written meanwhile)
+    local buf, keep = V.view and V.view.buf, {}
+    for _, win in ipairs(buf and vim.fn.win_findbuf(buf) or {}) do
+      if not V.view:follows(win) then
+        keep[win] = api.nvim_buf_line_count(buf) - api.nvim_win_get_cursor(win)[1]
+      end
+    end
+    V.tr = full
+    if V.view then
+      V.view:update()
+      for win, from_end in pairs(keep) do
+        if api.nvim_win_is_valid(win) and api.nvim_win_get_buf(win) == buf then
+          pcall(api.nvim_win_set_cursor, win, { math.max(1, api.nvim_buf_line_count(buf) - from_end), 0 })
+        end
+      end
+    end
+  end
+
+  -- The whole transcript read in slices, as many as fit in STEP_MS per turn of the
+  -- event loop, so that keys typed meanwhile are taken in at once.
+  local function load(full)
+    local function step()
+      if V.loading ~= full then
+        return -- another session since, or this one again from the start
+      end
+      local start, more = uv.hrtime(), true
+      while more and uv.hrtime() - start < STEP_MS * 1e6 do
+        more = select(2, full:poll(STEP))
+      end
+      if more then
+        return vim.defer_fn(step, PAUSE_MS)
+      end
+      V.loading = nil
+      swap(full)
+    end
+    vim.defer_fn(step, 0)
+  end
 
   local function follow(rec)
     if not rec then
@@ -42,7 +90,12 @@ return function(M)
     if not path then
       return -- a new session: its transcript is written with the first reply
     end
-    V.sid, V.tr = rec.sessionId, transcript.open(path)
+    -- A long one: its newest part now, the whole of it a moment later (load).
+    V.sid, V.tr, V.loading = rec.sessionId, transcript.open(path, TAIL), nil
+    if V.tr.skip then
+      V.loading = transcript.open(path)
+      load(V.loading)
+    end
     if type(rec.cwd) == "string" and vim.fn.isdirectory(rec.cwd) == 1 and not V.cd then
       V.cd = true
       vim.cmd.cd(vim.fn.fnameescape(rec.cwd)) -- gf on Claude's paths
