@@ -32,7 +32,7 @@ done
 
 # Commands in ~/.local/bin only exist if the manifest deploys them.
 for s in fz-wifi fz-bluetooth fz-audio; do
-  grep -Fq "\"linux|link|scripts/$s|\$HOME/.local/bin/$s\"" "$REPO/scripts/lib/config-map.zsh" || fail "no manifest record for $s"
+  grep -Fq "\"linux-desktop|link|scripts/$s|\$HOME/.local/bin/$s\"" "$REPO/scripts/lib/config-map.zsh" || fail "no manifest record for $s"
 done
 
 # A left click on a menu's icon goes through the toggle helper, so a second click closes it.

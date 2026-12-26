@@ -32,6 +32,7 @@ ttf-nerd-fonts-symbols    # full-size Waybar icons; the Mono variants squish gly
 hyprland
 hyprland-guiutils
 hyprpolkitagent           # polkit agent started from hypr/autostart.lua
+xdg-desktop-portal-hyprland  # screen sharing and screenshots for apps under Hyprland
 hyprlock                  # lock screen: Caps+Escape, wlogout's Lock and Sleep buttons
 swaybg                    # wallpaper (scripts/wallpaper-init)
 fuzzel                    # launcher + dmenu front-end
@@ -50,6 +51,7 @@ wtype                     # types the emoji (fz-emoji) and fz-pass's "type passw
 noto-fonts-emoji          # colour emoji font: without it emoji render as boxes
 proton-vpn-cli            # scripts/fz-vpn (Caps+V); cannot run while the Proton VPN app is open (docs/desktop-notes.md)
 pavucontrol               # Waybar audio right click
+pipewire-pulse            # the sound server behind wpctl, pavucontrol and every app
 wireplumber               # wpctl; pulls in pipewire (pw-dump) for the audio menu
 bluez-utils               # bluetoothctl: Waybar Bluetooth module
 blueman                   # Waybar Bluetooth right click; pairing

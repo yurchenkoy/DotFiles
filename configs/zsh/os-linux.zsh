@@ -4,6 +4,14 @@
 #   • Arch packages (packages/arch.txt): zsh-autosuggestions, zsh-completions
 #   • pinned git checkouts under $ZSH_PLUGINS, made by setup.sh: fzf-tab,
 #     fast-syntax-highlighting
+# Over SSH the terminal names itself, and a server may not know it (xterm-ghostty, xterm-rex).
+# Without a definition nothing can move the cursor, so take the one everybody has.
+(( ${#terminfo} )) || export TERM=xterm-256color
+
+# macOS sets these in /etc/zshrc; here nobody does, and the default is to keep nothing.
+: ${HISTFILE:=$HOME/.zsh_history}
+(( SAVEHIST )) || { HISTSIZE=2000; SAVEHIST=1000; }
+
 ZSH_PLUGINS="$HOME/.local/share/zsh/plugins"
 ZSH_PLUGIN_FZF_TAB="$ZSH_PLUGINS/fzf-tab/fzf-tab.plugin.zsh"
 ZSH_PLUGIN_FSH="$ZSH_PLUGINS/fast-syntax-highlighting/fast-syntax-highlighting.plugin.zsh"
