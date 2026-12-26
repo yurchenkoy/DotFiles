@@ -1,0 +1,6 @@
+# Driver packages for an Nvidia card. scripts/system-setup installs them, only on a machine
+# that has such a card and no other Nvidia driver yet. One per line; `#` starts a comment.
+# configs/hypr/env.lua sets the matching environment.
+
+nvidia-open               # kernel modules for Arch's `linux` kernel (Turing cards and newer); brings nvidia-utils
+libva-nvidia-driver       # video decoding for LIBVA_DRIVER_NAME=nvidia
