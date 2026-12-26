@@ -54,7 +54,7 @@ assert_link "$H/.config/fsh/tokyodark.ini" "$R/configs/fsh/tokyodark.ini"
 assert_real "$H/.config/zsh"
 
 # Removing every record removes only our links.
-sed -i.bak -E -e '/^  "(all|linux|macos)\|/d' "$R/scripts/lib/config-map.zsh"; rm "$R/scripts/lib/config-map.zsh.bak"
+sed -i.bak -E -e '/^  "(all|linux|linux-desktop|macos)\|/d' "$R/scripts/lib/config-map.zsh"; rm "$R/scripts/lib/config-map.zsh.bak"
 print -r -- '  "all|link|configs/zsh/zshrc|$HOME/.zshrc"' > "$C/one-record"
 sed -i.bak -e "/^typeset -ga DOTFILES_RECORDS=(/r $C/one-record" "$R/scripts/lib/config-map.zsh"; rm "$R/scripts/lib/config-map.zsh.bak"
 run "$R/scripts/dotfiles-distribute" --yes;    assert_rc 0 "run with a one-record manifest"

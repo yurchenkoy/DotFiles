@@ -6,7 +6,8 @@
 #                 files (theme-apply writes through directory links) never land in the
 #                 real working tree
 #   $BIN  bin/    the whole $PATH of the scripts under test: symlinks to an allowlist of
-#                 ordinary tools plus stubs for pacman, paru, sudo, brew and git. Nothing
+#                 ordinary tools plus stubs for pacman, paru, sudo, brew and git (on Ubuntu:
+#                 apt, dpkg, curl, systemctl and Rex instead of pacman and paru). Nothing
 #                 outside it can run, so a test cannot install or download anything.
 #   $LOG          one line per stub call
 #
@@ -24,9 +25,17 @@ fail() {
   exit 1
 }
 
-# new_case <linux|macos>: build $C with an empty home, a repo copy, the toolbox, stubs.
+# new_case <linux|macos|ubuntu>: build $C with an empty home, a repo copy, the toolbox, stubs.
+# linux is the Arch desktop; ubuntu is a Linux without pacman, so a server by default.
+# $PROFILE is what the assertions below expect the machine to be; a case that switches
+# profiles sets it too. The scripts are never told: they have to find out.
 new_case() {
-  OS="$1"
+  local system="$1"
+  case "$system" in
+    linux|macos) OS="$system"; PROFILE=desktop ;;
+    ubuntu)      OS=linux;     PROFILE=server ;;
+    *) fail "new_case: unknown system $system" ;;
+  esac
   C="$SANDBOX/$CASE"; H="$C/home"; R="$C/repo"; BIN="$C/bin"; LOG="$C/stub.log"; STUB_STATE="$C/stub-state"
   [[ "$C" == */* && -n "$CASE" ]] || fail "refusing to use sandbox dir '$C'"
   rm -rf "$C"
@@ -44,6 +53,7 @@ new_case() {
   done
   REAL_GIT="$(whence -p git)" || fail "git not found"
   make_stubs
+  [[ "$system" == ubuntu ]] && make_ubuntu_stubs
   make_plugin_upstreams
 }
 
@@ -110,6 +120,142 @@ fast-theme() {
 EOF
 }
 
+# Ubuntu: no pacman, no paru, and stubs for what setup.sh calls there. State a case can use:
+#   $STUB_STATE/installed      packages dpkg knows as installed, one per line
+#   $STUB_STATE/no-candidate   names apt has no package for
+#   $STUB_STATE/fail/<tool>    makes that stub fail: apt-get, rex-installer, rex-server
+#   $WEB/<url without https>   what curl can download; anything else is refused
+#   $STUB_STATE/offline        curl refuses URLs that contain one of these lines
+#   $C/os-release              the /etc/os-release of the machine (see `run`)
+make_ubuntu_stubs() {
+  local p t
+  rm "$BIN"/{pacman,paru,brew}
+  WEB="$STUB_STATE/web"; mkdir -p "$WEB" "$STUB_STATE/fail"
+  : > "$STUB_STATE/installed"; : > "$STUB_STATE/no-candidate"; : > "$STUB_STATE/offline"
+  print -r -- $'ID=ubuntu\nVERSION_ID="26.04"' > "$C/os-release"
+  # GNU tar calls gzip by name; the tar of a Mac does it itself.
+  for t in tar gzip mktemp; do
+    p="$(whence -p "$t")" || fail "test toolbox: '$t' not found on this machine"
+    ln -s "$p" "$BIN/$t"
+  done
+  # An older Mac has only shasum.
+  if p="$(whence -p sha256sum)"; then ln -s "$p" "$BIN/sha256sum"
+  else print -r -- $'#!/bin/sh\nexec /usr/bin/shasum -a 256 "$@"' > "$BIN/sha256sum"; chmod +x "$BIN/sha256sum"; fi
+
+  cat > "$BIN/dpkg" <<'EOF'
+#!/bin/sh
+[ "$*" = --print-architecture ] && { echo amd64; exit 0; }
+echo "dpkg stub: unexpected call: $*" >&2; exit 64
+EOF
+  cat > "$BIN/dpkg-query" <<'EOF'
+#!/bin/sh
+echo "dpkg-query $*" >> "$STUB_LOG"
+[ "$1 $2" = '-W -f=${Status}' ] || { echo "dpkg-query stub: unexpected call: $*" >&2; exit 64; }
+grep -qx -- "$3" "$STUB_STATE/installed" || { echo "dpkg-query: no packages found matching $3" >&2; exit 1; }
+printf "install ok installed"
+EOF
+  # No candidate for anything before the first update, as on a new system.
+  cat > "$BIN/apt-cache" <<'EOF'
+#!/bin/sh
+echo "apt-cache $*" >> "$STUB_LOG"
+[ "$1" = policy ] || { echo "apt-cache stub: unexpected call: $*" >&2; exit 64; }
+grep -qx -- "$2" "$STUB_STATE/no-candidate" && exit 0
+[ -e "$STUB_STATE/apt-updated" ] && c=1.0-1 || c="(none)"
+printf "%s:\n  Installed: (none)\n  Candidate: %s\n" "$2" "$c"
+EOF
+  # Like the real one, install refuses the whole list for one unknown name. fd-find brings
+  # the command fdfind.
+  cat > "$BIN/apt-get" <<'EOF'
+#!/bin/sh
+echo "apt-get $*" >> "$STUB_LOG"
+[ -e "$STUB_STATE/fail/apt-get" ] && { echo "E: stub failure" >&2; exit 100; }
+[ "$1" = -o ] && shift 2
+case "$1" in
+  update) touch "$STUB_STATE/apt-updated" ;;
+  install)
+    shift
+    [ "$1" = -y ] || { echo "apt-get stub: install would ask" >&2; exit 64; }
+    shift
+    for p; do grep -qx -- "$p" "$STUB_STATE/no-candidate" && { echo "E: Unable to locate package $p" >&2; exit 100; }; done
+    for p; do
+      echo "$p" >> "$STUB_STATE/installed"
+      [ "$p" = fd-find ] && cp "$STUB_STATE/fake-fdfind" "$STUB_BIN/fdfind"
+    done
+    exit 0 ;;
+  *) echo "apt-get stub: unexpected call: $*" >&2; exit 64 ;;
+esac
+EOF
+  cat > "$BIN/curl" <<'EOF'
+#!/bin/sh
+echo "curl $*" >> "$STUB_LOG"
+out= url=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift ;;
+    --retry) shift ;;
+    -*) ;;
+    *) url="$1" ;;
+  esac
+  shift
+done
+file="$STUB_STATE/web/${url#https://}"
+while read -r word; do case "$url" in *"$word"*) echo "curl stub: offline: $url" >&2; exit 6 ;; esac; done < "$STUB_STATE/offline"
+case "$url" in https://*) [ -f "$file" ] && [ -n "$out" ] && exec cp "$file" "$out" ;; esac
+echo "curl stub: refused: $url" >&2; exit 22
+EOF
+  # Rex at boot is two facts: the user's rex.socket is enabled, and lingering is on.
+  cat > "$BIN/systemctl" <<'EOF'
+#!/bin/sh
+echo "systemctl $*" >> "$STUB_LOG"
+[ "$*" = "--user is-enabled --quiet rex.socket" ] || { echo "systemctl stub: unexpected call: $*" >&2; exit 64; }
+[ -e "$STUB_STATE/rex-installed-at-boot" ]
+EOF
+  cat > "$BIN/loginctl" <<'EOF'
+#!/bin/sh
+echo "loginctl $*" >> "$STUB_LOG"
+[ "$1 $3 $4" = "show-user --property=Linger --value" ] || { echo "loginctl stub: unexpected call: $*" >&2; exit 64; }
+[ -e "$STUB_STATE/rex-installed-at-boot" ] && [ ! -e "$STUB_STATE/fail/linger" ] && echo yes || echo no
+EOF
+  # The installer the curl stub serves puts this rex on the PATH.
+  cat > "$STUB_STATE/fake-rex" <<'EOF'
+#!/bin/sh
+echo "rex $*" >> "$STUB_LOG"
+case "$*" in
+  -v) echo "The multiplexer for all work." ;;
+  "server install") [ -e "$STUB_STATE/fail/rex-server" ] && exit 1; touch "$STUB_STATE/rex-installed-at-boot" ;;
+  *) echo "rex stub: unexpected call: $*" >&2; exit 64 ;;
+esac
+EOF
+  mkdir -p "$WEB/pkgs.superlogical.com/rex"
+  cat > "$WEB/pkgs.superlogical.com/rex/install.sh" <<'EOF'
+#!/bin/sh
+echo "rex-installer $*" >> "$STUB_LOG"
+[ -e "$STUB_STATE/fail/rex-installer" ] && { echo "error: stub failure" >&2; exit 1; }
+cp "$STUB_STATE/fake-rex" "$STUB_BIN/rex"
+EOF
+  print -r -- "#!/bin/sh" > "$STUB_STATE/fake-fdfind"
+  chmod +x "$BIN"/{dpkg,dpkg-query,apt-cache,apt-get,curl,systemctl,loginctl} "$STUB_STATE"/fake-{rex,fdfind}
+  make_releases
+}
+
+# Small archives in place of the pinned downloads, laid out like the real ones, and a
+# packages/releases.txt in the repo copy with the real names and URLs and their checksums.
+make_releases() {
+  local name version arch url sha bin d="$C/release-src"
+  local -a lines=()
+  while read -r name version arch url sha bin; do
+    [[ -z "$name" || "$name" == \#* ]] && continue
+    rm -rf "$d"; mkdir -p "$d/${bin:h}" "$WEB/${${url#https://}:h}"
+    print -r -- $'#!/bin/sh\necho '"$name $version $arch" > "$d/$bin"; chmod +x "$d/$bin"
+    tar -czf "$WEB/${url#https://}" -C "$d" "${bin%%/*}" || fail "tar $url"
+    sha="$("$BIN/sha256sum" "$WEB/${url#https://}")"
+    lines+=("$name $version $arch $url ${sha%% *} $bin")
+  done < "$REPO/packages/releases.txt"
+  rm -rf "$d"
+  (( ${#lines[@]} >= 4 )) || fail "packages/releases.txt has only ${#lines[@]} entries"
+  print -rl -- "${lines[@]}" > "$R/packages/releases.txt"
+}
+
 # Local stand-ins for the plugin repositories, two commits each, and a
 # packages/zsh-plugins.txt in the repo copy that pins the FIRST commit (so "the pin
 # is not the branch tip" is covered). PLUGIN_PIN[name] / PLUGIN_TIP[name] hold the SHAs.
@@ -145,8 +291,8 @@ run() {
       *) fail "run: unknown option $1" ;;
     esac
   done
-  ( cd "$cwd" && env -i HOME="$H" PATH="$BIN" TERM=dumb LANG=C DOTFILES_OS="$os" TMPPREFIX="$C/zsh" \
-      STUB_LOG="$LOG" STUB_STATE="$STUB_STATE" GIT_CONFIG_NOSYSTEM=1 "$@" ) > "$C/out.txt" 2>&1 < "$stdin"
+  ( cd "$cwd" && env -i HOME="$H" PATH="$BIN" TERM=dumb LANG=C DOTFILES_OS="$os" TMPPREFIX="$C/zsh" TMPDIR="$C/elsewhere" \
+      DOTFILES_OS_RELEASE="$C/os-release" STUB_BIN="$BIN" STUB_LOG="$LOG" STUB_STATE="$STUB_STATE" GIT_CONFIG_NOSYSTEM=1 "$@" ) > "$C/out.txt" 2>&1 < "$stdin"
   RC=$?
   OUT="$(sed $'s/\033\\[[0-9;]*m//g' "$C/out.txt")"       # colours stripped, for matching
 }
@@ -189,7 +335,7 @@ contents() {
 # manifest [os]: what the repo copy's manifest says should be deployed, one
 # `mode<TAB>target<TAB>absolute source` per record.
 manifest() {
-  ( HOME="$H"; DOTFILES_OS="${1:-$OS}"
+  ( HOME="$H"; DOTFILES_OS="${1:-$OS}"; DOTFILES_PROFILE="$PROFILE"
     source "$R/scripts/lib/config-map.zsh"
     emit() { print -r -- "$1"$'\t'"$3"$'\t'"$R/$2" }
     df_each emit )
@@ -227,7 +373,8 @@ assert_same() {     # assert_same <what> <before> <after>
 
 # Every record of the manifest is deployed exactly as written.
 assert_deployed() {
-  local mode target src n=0
+  local mode target src n=0 least=10
+  [[ "$PROFILE" == server ]] && least=8      # it has nine records in all
   while IFS=$'\t' read -r mode target src; do
     n=$(( n + 1 ))
     if [[ "$mode" == link ]]; then assert_link "$target" "$src"
@@ -236,7 +383,7 @@ assert_deployed() {
       diff -r "$src" "$target" >/dev/null || fail "copy differs from the repo: $target"
     fi
   done < <(manifest)
-  (( n > 10 )) || fail "manifest listed only $n records"
+  (( n > least )) || fail "manifest listed only $n records"
 }
 # No symlink anywhere under $H points into the repo copy unless the manifest claims
 # it, and none of those dangles. (Unrelated links are not this function's business.)
@@ -251,11 +398,12 @@ assert_no_stale() {
     [[ -e "$l" ]] || fail "dangling link into the repo: $l → $d"
   done
 }
-# The deployed-state file lists exactly the manifest.
+# The deployed-state file lists exactly the manifest, and the profile is remembered.
 assert_state() {
   local state="$H/.local/state/dotfiles/deployed"
   [[ -f "$state" ]] || fail "no state file at $state"
   assert_same "state file vs manifest" "$(manifest)" "$(grep -v '^#' "$state")"
+  assert_file "$H/.local/state/dotfiles/profile" "$PROFILE"
 }
 assert_clean() {      # the full end-state check
   assert_deployed; assert_no_stale; assert_state

@@ -2,7 +2,10 @@
 # config-map.zsh — the deploy manifest. Sourced by setup.sh and scripts/dotfiles-*, not run.
 #
 # Record format: os|mode|source|target
-#   os     : all | linux | macos
+#   os     : all | linux | linux-desktop | macos
+#            linux-desktop is Linux with the profile "desktop" (df_profile below): the
+#            Hyprland desktop and everything that only makes sense in front of a screen.
+#            "linux" would be any Linux, servers included; no record needs it today.
 #   mode   : link | copy
 #   source : path inside the repo; a file or a directory (the scripts look, you don't say)
 #   target : live path
@@ -27,6 +30,32 @@ df_os() {
   [[ "$(uname)" == Darwin ]] && print -r -- macos || print -r -- linux
 }
 
+# Where the profile chosen for this machine is remembered: one word. Written by
+# dotfiles-distribute together with its state.
+df_profile_file() { print -r -- "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/profile"; }
+
+# df_profile [os]: desktop | server. The first that is set decides: DOTFILES_PROFILE (what
+# `setup.sh --profile` sets), the remembered file, then what the machine looks like. A value
+# that is neither word is an error, never a guess: a wrong one adds or removes a desktop.
+df_profile() {
+  local os="${1:-}" value="" from="" file state
+  [[ -n "$os" ]] || os="$(df_os)" || return 1
+  file="$(df_profile_file)"; state="${file:h}/deployed"
+  if [[ -n "${DOTFILES_PROFILE:-}" ]]; then value="$DOTFILES_PROFILE"; from="the profile"
+  elif [[ -e "$file" ]]; then value="$(<"$file")"; from="the profile in $file"
+  elif [[ "$os" == macos ]] || whence -p pacman >/dev/null; then value=desktop
+  # A machine deployed before profiles existed keeps its desktop. The state file alone does
+  # not say so: a server has one too.
+  elif [[ -r "$state" ]] && grep -qF -- $'\t'"$HOME/.config/hypr"$'\t' "$state"; then value=desktop
+  else value=server; fi
+  case "$value" in
+    desktop) ;;
+    server) [[ "$os" != macos ]] || { print -u2 -r -- "  ✖  a Mac is always a desktop; the profile 'server' is for Linux"; return 1; } ;;
+    *) print -u2 -r -- "  ✖  $from must be 'desktop' or 'server', not '$value' (./setup.sh --profile desktop|server sets it)"; return 1 ;;
+  esac
+  print -r -- "$value"
+}
+
 typeset -g GHOSTTY_MAC="$HOME/Library/Application Support/com.mitchellh.ghostty"
 
 typeset -ga DOTFILES_RECORDS=(
@@ -38,8 +67,8 @@ typeset -ga DOTFILES_RECORDS=(
   #     `config-file = config-os`. Ghostty resolves that against the directory of the
   #     live file, not the symlink's target, and cannot branch on the OS, so the per-OS
   #     file is linked next to it under the one name.
-  "linux|link|configs/ghostty/config|$HOME/.config/ghostty/config"
-  "linux|link|configs/ghostty/config-linux|$HOME/.config/ghostty/config-os"
+  "linux-desktop|link|configs/ghostty/config|$HOME/.config/ghostty/config"
+  "linux-desktop|link|configs/ghostty/config-linux|$HOME/.config/ghostty/config-os"
   "macos|link|configs/ghostty/config|$GHOSTTY_MAC/config"
   "macos|link|configs/ghostty/config-macos|$GHOSTTY_MAC/config-os"
 
@@ -51,13 +80,13 @@ typeset -ga DOTFILES_RECORDS=(
   # caches next to it are written by `fast-theme XDG:tokyodark` (setup.sh runs it).
   "all|link|configs/fsh/tokyodark.ini|$HOME/.config/fsh/tokyodark.ini"
   # clangd user config: rules for ESP-IDF sources under ~/.espressif (esp-idf.lua in nvim)
-  "linux|link|configs/clangd/config.yaml|$HOME/.config/clangd/config.yaml"
+  "linux-desktop|link|configs/clangd/config.yaml|$HOME/.config/clangd/config.yaml"
   "macos|link|configs/clangd/config.yaml|$HOME/Library/Preferences/clangd/config.yaml"
   # superfile: config + custom theme only. Linking config.toml is safe: spf rewrites it only on
   # --fix-config-file, writing through the link. The theme/ dir also holds the ~20 bundled themes
   # spf re-extracts on upgrade, so only our theme file is linked into it.
-  "linux|link|configs/superfile/config.toml|$HOME/.config/superfile/config.toml"
-  "linux|link|configs/superfile/theme/tokyo-dark-plus.toml|$HOME/.config/superfile/theme/tokyo-dark-plus.toml"
+  "linux-desktop|link|configs/superfile/config.toml|$HOME/.config/superfile/config.toml"
+  "linux-desktop|link|configs/superfile/theme/tokyo-dark-plus.toml|$HOME/.config/superfile/theme/tokyo-dark-plus.toml"
   "macos|link|configs/superfile/config.toml|$HOME/Library/Application Support/superfile/config.toml"
   "macos|link|configs/superfile/theme/tokyo-dark-plus.toml|$HOME/Library/Application Support/superfile/theme/tokyo-dark-plus.toml"
 
@@ -74,45 +103,46 @@ typeset -ga DOTFILES_RECORDS=(
   # --- Linux desktop: master palette + one folder per app ---
   #   theme-apply's generated fragments land in the repo for directory records
   #   (gitignored) and stay live-only for file records.
-  "linux|link|configs/xremap/config.yml|$HOME/.config/xremap/config.yml"
-  "linux|link|configs/theme/tokyonight.conf|$HOME/.config/theme/tokyonight.conf"
-  "linux|link|configs/hypr|$HOME/.config/hypr"
-  "linux|link|configs/waybar|$HOME/.config/waybar"
-  "linux|link|configs/wlogout|$HOME/.config/wlogout"
+  "linux-desktop|link|configs/xremap/config.yml|$HOME/.config/xremap/config.yml"
+  "linux-desktop|link|configs/theme/tokyonight.conf|$HOME/.config/theme/tokyonight.conf"
+  "linux-desktop|link|configs/hypr|$HOME/.config/hypr"
+  "linux-desktop|link|configs/waybar|$HOME/.config/waybar"
+  "linux-desktop|link|configs/wlogout|$HOME/.config/wlogout"
   # FILE records so their generated colour fragments never enter the repo
-  "linux|link|configs/fuzzel/fuzzel.ini|$HOME/.config/fuzzel/fuzzel.ini"
-  "linux|link|configs/mako/config|$HOME/.config/mako/config"
+  "linux-desktop|link|configs/fuzzel/fuzzel.ini|$HOME/.config/fuzzel/fuzzel.ini"
+  "linux-desktop|link|configs/mako/config|$HOME/.config/mako/config"
 
   # --- commands on $PATH (~/.local/bin) ---
   "all|link|scripts/dotfiles-distribute|$HOME/.local/bin/dotfiles-distribute"
   "all|link|scripts/dotfiles-collect|$HOME/.local/bin/dotfiles-collect"
   "all|link|scripts/deploy-datahub|$HOME/.local/bin/deploy-datahub"
-  "linux|link|scripts/theme-apply|$HOME/.local/bin/theme-apply"
-  "linux|link|scripts/wallpaper-init|$HOME/.local/bin/wallpaper-init"
+  "linux-desktop|link|scripts/theme-apply|$HOME/.local/bin/theme-apply"
+  "linux-desktop|link|scripts/wallpaper-init|$HOME/.local/bin/wallpaper-init"
   # Waybar click menus (fuzzel over nmcli / bluetoothctl / wpctl)
-  "linux|link|scripts/fz-wifi|$HOME/.local/bin/fz-wifi"
-  "linux|link|scripts/fz-bluetooth|$HOME/.local/bin/fz-bluetooth"
-  "linux|link|scripts/fz-audio|$HOME/.local/bin/fz-audio"
+  "linux-desktop|link|scripts/fz-wifi|$HOME/.local/bin/fz-wifi"
+  "linux-desktop|link|scripts/fz-bluetooth|$HOME/.local/bin/fz-bluetooth"
+  "linux-desktop|link|scripts/fz-audio|$HOME/.local/bin/fz-audio"
   # desktop tools: Hyprland binds, wlogout and waybar call these by ~/.local/bin path.
   # fz-emoji reads scripts/emoji.txt through its own real path, so that file needs no link.
-  "linux|link|scripts/lock-suspend|$HOME/.local/bin/lock-suspend"
-  "linux|link|scripts/clip-menu|$HOME/.local/bin/clip-menu"
-  "linux|link|scripts/ocr-region|$HOME/.local/bin/ocr-region"
-  "linux|link|scripts/screenrec|$HOME/.local/bin/screenrec"
-  "linux|link|scripts/fz-emoji|$HOME/.local/bin/fz-emoji"
-  "linux|link|scripts/fz-pass|$HOME/.local/bin/fz-pass"
-  "linux|link|scripts/fz-vpn|$HOME/.local/bin/fz-vpn"
-  "linux|link|scripts/fz-keys|$HOME/.local/bin/fz-keys"
+  "linux-desktop|link|scripts/lock-suspend|$HOME/.local/bin/lock-suspend"
+  "linux-desktop|link|scripts/clip-menu|$HOME/.local/bin/clip-menu"
+  "linux-desktop|link|scripts/ocr-region|$HOME/.local/bin/ocr-region"
+  "linux-desktop|link|scripts/screenrec|$HOME/.local/bin/screenrec"
+  "linux-desktop|link|scripts/fz-emoji|$HOME/.local/bin/fz-emoji"
+  "linux-desktop|link|scripts/fz-pass|$HOME/.local/bin/fz-pass"
+  "linux-desktop|link|scripts/fz-vpn|$HOME/.local/bin/fz-vpn"
+  "linux-desktop|link|scripts/fz-keys|$HOME/.local/bin/fz-keys"
 )
 
-# df_each <callback> [os]: calls `callback mode source target` for every record that
-# applies to <os> (default: this machine's), in manifest order.
+# df_each <callback> [os] [profile]: calls `callback mode source target` for every record
+# that applies to <os> with <profile> (default: this machine's), in manifest order.
 df_each() {
-  local cb="$1" os="${2:-}" rec r_os mode source target
+  local cb="$1" os="${2:-}" profile="${3:-}" rec r_os mode source target
   [[ -n "$os" ]] || os="$(df_os)" || return 1
+  [[ -n "$profile" ]] || profile="$(df_profile "$os")" || return 1
   for rec in "${DOTFILES_RECORDS[@]}"; do
     IFS='|' read -r r_os mode source target <<< "$rec"
-    [[ "$r_os" == all || "$r_os" == "$os" ]] || continue
+    [[ "$r_os" == all || "$r_os" == "$os" || "$r_os" == "$os-$profile" ]] || continue
     "$cb" "$mode" "$source" "$target"
   done
 }

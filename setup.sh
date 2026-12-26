@@ -3,36 +3,51 @@
 # Safe to re-run at any time: every step looks first and only does what is missing.
 #
 #   1. packages     Arch: packages/arch.txt (pacman) + packages/aur.txt (paru)
+#                   Ubuntu: packages/ubuntu.txt (apt) + packages/releases.txt (pinned
+#                   downloads), and Rex on a server
 #                   macOS: packages/Brewfile (brew bundle)
 #   2. links        scripts/dotfiles-distribute: deploy the manifest, remove stale links
 #   3. zsh plugins  Linux: the pinned checkouts in packages/zsh-plugins.txt
-#   4. theme        Linux: scripts/theme-apply (Hyprland does not start without it)
+#   4. theme        Linux desktop: scripts/theme-apply (Hyprland does not start without it)
 #   5. fsh theme    fast-theme XDG:tokyodark, when the theme cache is missing or old
 #   6. prints what it cannot do: the steps that need root, a login or a GUI
 #
-# Usage: ./setup.sh [--check | --dry-run] [--no-packages] [--yes]
+# Usage: ./setup.sh [--profile desktop|server] [--check | --dry-run] [--no-packages] [--yes]
+#   --profile P    what this Linux machine is: "desktop" gets everything, "server" only the
+#                  shell, git, editor and Rex. Remembered, so it is needed once; a machine
+#                  that was never told is a desktop on Arch or when it already has one, else
+#                  a server. Going from desktop to server removes the desktop links.
 #   --check        report link drift only (dotfiles-distribute --check); exit 1 on drift
 #   --dry-run      show what every step would do; change nothing
 #   --no-packages  skip step 1
 #   --yes          do not ask before applying the link plan
+# Exit: 0 ok · 1 a step did not complete (--check: drift) · 2 bad usage · 3 link plan declined
 set -uo pipefail
 
 REPO_DIR="${0:A:h}"
 source "$REPO_DIR/scripts/lib/config-map.zsh"
 
 CHECK=0; DRY_RUN=0; PACKAGES=1; YES=0
-for a in "$@"; do
-  case "$a" in
+while (( $# )); do
+  case "$1" in
+    --profile)
+      [[ -n "${2:-}" ]] || { print -u2 -r -- "  ✖  --profile needs a value: desktop or server"; exit 2; }
+      DOTFILES_PROFILE="$2"; shift ;;
     --check)       CHECK=1 ;;
     --dry-run)     DRY_RUN=1 ;;
     --no-packages) PACKAGES=0 ;;
     --yes)         YES=1 ;;
     -h|--help)     sed -n '2,/^set -uo/{/^set -uo/d;s/^# \{0,1\}//;p;}' "$0"; exit 0 ;;
-    *) print -u2 -r -- "  ✖  unknown flag: $a (try --help)"; exit 2 ;;
+    *) print -u2 -r -- "  ✖  unknown flag: $1 (try --help)"; exit 2 ;;
   esac
+  shift
 done
 (( CHECK && DRY_RUN )) && { print -u2 -r -- "  ✖  --check and --dry-run are separate modes; pick one"; exit 2; }
 OS="$(df_os)" || exit 2
+# Exported, so that dotfiles-distribute deploys for the profile decided here. It is also the
+# one that remembers it, once the links are in place.
+PROFILE="$(df_profile "$OS")" || exit 2
+export DOTFILES_PROFILE="$PROFILE"
 
 (( CHECK )) && exec "$REPO_DIR/scripts/dotfiles-distribute" --check
 
@@ -47,7 +62,7 @@ PROBLEMS=0                # steps that did not complete
 problem() { say "  ${RED}✖${RESET}  $1"; PROBLEMS=$(( PROBLEMS + 1 )); }
 
 say ""
-say "${CYAN}═══ DotFiles setup ($OS) ═══════════════════════${RESET}"
+say "${CYAN}═══ DotFiles setup ($OS, $PROFILE) ═══════════════════════${RESET}"
 say "  ${DIM}repo: $REPO_DIR${RESET}"
 (( DRY_RUN )) && say "  ${YELLOW}DRY RUN${RESET} ${DIM}nothing will be changed${RESET}"
 
@@ -62,12 +77,141 @@ read_list() {
 }
 
 # ── 1. packages ───────────────────────────────────────────────────────────────
+as_root() { if (( EUID == 0 )); then "$@"; else sudo "$@"; fi; }
+
+# Ubuntu: what apt has.
+apt_packages() {
+  local p candidate
+  local -a want=( ${(f)"$(read_list "$REPO_DIR/packages/ubuntu.txt")"} ) missing=() unknown=() found=()
+  # DOTFILES_OS_RELEASE is for the tests, like DOTFILES_OS.
+  local release="$( . "${DOTFILES_OS_RELEASE:-/etc/os-release}" 2>/dev/null; print -r -- "${ID:-unknown} ${VERSION_ID:-}")"
+  # Ubuntu's versions are all NN.NN, so comparing them as text is right.
+  if [[ "$release" != "ubuntu "* || "${release#ubuntu }" < 26.04 ]]; then
+    warn "this is $release; the package list is only tested on Ubuntu 26.04 and later"
+  fi
+  for p in "${want[@]}"; do
+    [[ "$(dpkg-query -W -f='${Status}' "$p" 2>/dev/null)" == "install ok installed" ]] || missing+=("$p")
+  done
+  if (( ${#missing[@]} == 0 )); then ok "apt: all ${#want[@]} installed"; return; fi
+  if (( DRY_RUN )); then would "run: sudo apt-get update, then sudo apt-get install -y ${missing[*]}"; return; fi
+
+  # The update comes first: without package lists apt has no candidate for anything.
+  as_root apt-get update || problem "apt-get update did not finish; going on with the package lists that are there"
+  # One name apt does not know would make it refuse the whole list.
+  for p in "${missing[@]}"; do
+    candidate="$(LC_ALL=C apt-cache policy "$p" 2>/dev/null | sed -n 's/^ *Candidate: *//p')"
+    if [[ -n "$candidate" && "$candidate" != "(none)" ]]; then found+=("$p"); else unknown+=("$p"); fi
+  done
+  (( ${#unknown[@]} )) && problem "apt has no package named: ${unknown[*]} (is \`universe\` enabled? see: apt-cache policy ${unknown[1]})"
+  (( ${#found[@]} )) || return
+  say "  installing: ${found[*]}"
+  # A fresh server may be busy with its automatic updates: wait for the lock.
+  as_root apt-get -o DPkg::Lock::Timeout=300 install -y "${found[@]}" && ok "apt packages installed" \
+    || problem "apt-get did not finish. Fix that and re-run, or skip with --no-packages."
+}
+
+# Ubuntu: the pinned downloads of packages/releases.txt, without root.
+RELEASES="$HOME/.local/share/dotfiles/releases"
+pinned_releases() {
+  local machine name version arch url sha bin
+  local -A seen=() matched=()
+  machine="$(dpkg --print-architecture)"
+  while read -r name version arch url sha bin; do
+    [[ -z "$name" || "$name" == \#* ]] && continue
+    seen[$name]=1
+    [[ "$arch" == "$machine" ]] || continue
+    matched[$name]=1
+    unpack_release "$name $version" "$RELEASES/$name-$version" "$url" "$sha" "$bin" \
+      && link_release "$name $version" "$RELEASES/$name-$version/$bin"
+  done < "$REPO_DIR/packages/releases.txt"
+  for name in "${(@k)seen}"; do
+    [[ -n "${matched[$name]:-}" ]] || problem "$name: packages/releases.txt has no build for $machine"
+  done
+}
+# unpack_release <label> <dir> <url> <sha256> <binary>: fails when <dir> does not hold the
+# release afterwards. It is moved into place whole, so <dir> is complete or not there.
+unpack_release() {
+  local label="$1" dir="$2" url="$3" sha="$4" bin="$5" tmp sum
+  if [[ -x "$dir/$bin" ]]; then ok "$label"; return 0; fi
+  if (( DRY_RUN )); then would "download $label from $url into $dir"; return 0; fi
+  mkdir -p "$RELEASES" && tmp="$(mktemp -d "$RELEASES/.new.XXXXXX")" || { problem "$label: cannot write to $RELEASES"; return 1; }
+  {
+    curl -fsSL --retry 2 -o "$tmp/archive" "$url" || { problem "$label: could not download $url. Re-run ./setup.sh later."; return 1; }
+    sum="$(sha256sum "$tmp/archive")"; sum="${sum%% *}"
+    if [[ "$sum" != "$sha" ]]; then
+      problem "$label: wrong checksum, nothing installed. $url has $sum, packages/releases.txt says $sha"; return 1
+    fi
+    mkdir "$tmp/new" && tar -xzf "$tmp/archive" -C "$tmp/new" && [[ -x "$tmp/new/$bin" ]] \
+      || { problem "$label: the archive did not unpack to $bin"; return 1; }
+    rm -rf "$dir" && mv "$tmp/new" "$dir" || { problem "$label: could not move it to $dir"; return 1; }
+    ok "$label downloaded, checksum right"
+  } always { rm -rf "$tmp"; }
+}
+# link_release <label> <binary>: into ~/.local/bin, unless something of the user's is there.
+link_release() {
+  local link="$HOME/.local/bin/${2:t}"
+  [[ -L "$link" && "$(readlink "$link")" == "$2" ]] && return
+  if [[ -e "$link" || -L "$link" ]] && [[ "$(readlink "$link")" != "$RELEASES"/* ]]; then
+    problem "$1: $link is not from here, so it was left alone; move it away and re-run"
+  elif (( DRY_RUN )); then would "link $link to it"
+  else mkdir -p "${link:h}" && ln -sfn "$2" "$link" && ok "linked $link"; fi
+}
+
+# Ubuntu installs fd as `fdfind`, because another package had the name first.
+fd_name() {
+  local link="$HOME/.local/bin/fd" fdfind
+  rehash
+  [[ -e "$link" ]] || (( $+commands[fd] )) && return
+  if (( DRY_RUN )); then would "link $link to fdfind"; return; fi
+  fdfind="$(whence -p fdfind)" || return     # not installed: apt_packages said so
+  mkdir -p "${link:h}" && ln -sfn "$fdfind" "$link" && ok "linked $link to fdfind"
+}
+
+# A server is worked on through Rex, reached over SSH: a server of the user's own that
+# listens on nothing but a socket, starts at boot and outlives the login.
+REX_INSTALLER="https://pkgs.superlogical.com/rex/install.sh"
+# Ubuntu has another program of that name, a Perl tool that calls itself (R)?ex.
+other_rex() { [[ "$(rex -v </dev/null 2>&1)" == *'(R)?ex'* ]]; }
+rex_at_boot() {
+  systemctl --user is-enabled --quiet rex.socket 2>/dev/null &&
+    [[ "$(loginctl show-user "$USERNAME" --property=Linger --value 2>/dev/null)" == yes ]]
+}
+rex_server() {
+  local tmp rc
+  rehash
+  if (( ! $+commands[rex] )); then
+    if (( DRY_RUN )); then would "run $REX_INSTALLER (adds Rex's apt repository), then rex server install"; return; fi
+    tmp="$(mktemp -d "${TMPDIR:-/tmp}/rex-install.XXXXXX")" || { problem "Rex: no temporary directory"; return; }
+    # To a file first: a download that breaks off must not run half a script.
+    curl -fsSL --retry 2 -o "$tmp/install.sh" "$REX_INSTALLER" && sh "$tmp/install.sh"; rc=$?
+    rm -rf "$tmp"
+    (( rc == 0 )) || { problem "Rex was not installed (see above). Re-run ./setup.sh to try again."; return; }
+    rehash
+    (( $+commands[rex] )) || { problem "Rex's installer finished, but there is no \`rex\` on the PATH"; return; }
+  fi
+  if other_rex; then
+    problem "\`rex\` is Ubuntu's unrelated package (R)?ex, not the terminal. Remove it (sudo apt-get remove rex) and re-run; if it comes back, see: apt-cache policy rex"
+    return
+  fi
+  if rex_at_boot; then ok "Rex runs at boot"
+  elif (( DRY_RUN )); then would "run: rex server install"
+  elif ! rex server install; then problem "\`rex server install\` failed (see above): Rex does not start at boot"
+  elif rex_at_boot; then ok "Rex runs at boot"
+  else problem "\`rex server install\` finished, but Rex would not start at boot. Try: sudo loginctl enable-linger $USERNAME"; fi
+}
+
 if (( ! PACKAGES )); then
   step "packages"; say "  ${DIM}skipped (--no-packages)${RESET}"
+elif [[ "$OS" == linux ]] && (( ! $+commands[pacman] && $+commands[apt-get] )); then
+  step "packages (apt + pinned releases)"
+  apt_packages
+  pinned_releases
+  fd_name
+  [[ "$PROFILE" == server ]] && { step "Rex"; rex_server; }
 elif [[ "$OS" == linux ]]; then
   step "packages (pacman + AUR)"
   if (( ! $+commands[pacman] )); then
-    warn "pacman not found: the package lists are for Arch. Install their contents by hand."
+    warn "neither pacman nor apt-get found: the package lists are for Arch and Ubuntu. Install their contents by hand."
     TODO+=("install the packages in packages/arch.txt and packages/aur.txt with this distro's tools")
   else
     # pacman -T prints the entries nothing installed satisfies (it knows `provides`,
@@ -83,9 +227,12 @@ elif [[ "$OS" == linux ]]; then
         || { problem "pacman did not finish. Fix that and re-run, or skip with --no-packages."; }
     fi
 
-    aur=( ${(f)"$(read_list "$REPO_DIR/packages/aur.txt")"} )
-    missing=( ${(f)"$(pacman -T "${aur[@]}" 2>/dev/null)"} )
-    if (( ${#missing[@]} == 0 )); then ok "AUR: all ${#aur[@]} installed"
+    aur=()
+    [[ "$PROFILE" == desktop ]] && aur=( ${(f)"$(read_list "$REPO_DIR/packages/aur.txt")"} )
+    missing=()
+    (( ${#aur[@]} )) && missing=( ${(f)"$(pacman -T "${aur[@]}" 2>/dev/null)"} )
+    if (( ${#aur[@]} == 0 )); then :         # a server: the list is all desktop
+    elif (( ${#missing[@]} == 0 )); then ok "AUR: all ${#aur[@]} installed"
     elif (( ! $+commands[paru] )); then
       warn "paru not found, so these AUR packages were not installed: ${missing[*]}"
       TODO+=("install paru (https://aur.archlinux.org/packages/paru: needs base-devel, then git clone + makepkg -si), then re-run ./setup.sh")
@@ -165,8 +312,8 @@ if [[ "$OS" == linux ]]; then
   done < "$REPO_DIR/packages/zsh-plugins.txt"
 fi
 
-# ── 4. desktop theme (Linux) ──────────────────────────────────────────────────
-if [[ "$OS" == linux ]]; then
+# ── 4. desktop theme (Linux desktop) ──────────────────────────────────────────
+if [[ "$OS" == linux && "$PROFILE" == desktop ]]; then
   step "desktop theme"
   if (( DRY_RUN )); then would "run scripts/theme-apply (writes the colour fragments under ~/.config)"
   else "$REPO_DIR/scripts/theme-apply" | sed 's/^/  /' || problem "theme-apply failed: Hyprland will not start without ~/.config/hypr/colors.lua"; fi
@@ -206,12 +353,16 @@ fi
 # ── 6. what is left ───────────────────────────────────────────────────────────
 if [[ "$OS" == linux ]]; then
   [[ "${${SHELL:-}:t}" == zsh ]] || TODO+=("make zsh the login shell: chsh -s \"\$(command -v zsh)\"")
-  TODO+=(
+  if [[ "$PROFILE" == desktop ]]; then TODO+=(
     "greetd: sudo systemctl enable greetd, and the tuigreet command in /etc/greetd/config.toml (README → tuigreet theme)"
     "Proton Pass: enable its SSH agent and unlock the vault (commit signing)"
     "gh auth login (answer Yes to \"Authenticate Git with your GitHub credentials?\")"
     "optional: a wallpaper at ~/Pictures/Wallpapers/tokyonight.jpg (otherwise a solid colour)"
   )
+  else TODO+=(
+    "gh auth login (answer Yes to \"Authenticate Git with your GitHub credentials?\")"
+    "commits here are signed with the key of the computer you come from: run \`rex forward ssh-agent\` there, or connect with ssh -A. Without the key: git config --global commit.gpgsign false"
+  ); fi
 else
   TODO+=(
     "chmod go-w \"\$(brew --prefix)/share\" \"\$(brew --prefix)/share/zsh-completions\"   (once; silences compinit's insecure-directories warning)"

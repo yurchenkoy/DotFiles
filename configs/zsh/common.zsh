@@ -10,7 +10,13 @@ export CLAUDE_DRAFT_CTRL_G=view
 
 # Proton Pass desktop app's SSH agent (serves keys while the vault is unlocked).
 # This covers terminals on both OSes; on Linux, hyprland.lua sets it for GUI apps.
-export SSH_AUTH_SOCK="$HOME/.ssh/proton-pass-ssh-agent.sock"
+# On a Linux machine without Proton Pass (a server), an agent that is already set stays:
+# it is the forwarded one of ssh -A or of `rex forward ssh-agent`, and Rex gives every
+# terminal a socket of its own that a new value here would cut off. Not on a Mac: launchd
+# always sets one there, and it is not the one with the keys.
+if [[ "$OSTYPE" == darwin* || -z "${SSH_AUTH_SOCK:-}" || -e "$HOME/.ssh/proton-pass-ssh-agent.sock" ]]; then
+  export SSH_AUTH_SOCK="$HOME/.ssh/proton-pass-ssh-agent.sock"
+fi
 
 # zsh chooses its line-editor keymap from $EDITOR/$VISUAL: because "nvim"
 # contains the substring "vi", zsh would otherwise default to VI mode at the
