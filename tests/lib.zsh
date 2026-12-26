@@ -145,7 +145,7 @@ run() {
       *) fail "run: unknown option $1" ;;
     esac
   done
-  ( cd "$cwd" && env -i HOME="$H" PATH="$BIN" TERM=dumb LANG=C DOTFILES_OS="$os" \
+  ( cd "$cwd" && env -i HOME="$H" PATH="$BIN" TERM=dumb LANG=C DOTFILES_OS="$os" TMPPREFIX="$C/zsh" \
       STUB_LOG="$LOG" STUB_STATE="$STUB_STATE" GIT_CONFIG_NOSYSTEM=1 "$@" ) > "$C/out.txt" 2>&1 < "$stdin"
   RC=$?
   OUT="$(sed $'s/\033\\[[0-9;]*m//g' "$C/out.txt")"       # colours stripped, for matching
