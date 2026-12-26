@@ -39,13 +39,21 @@ live_medium() {
   fi
 }
 
+# pacstrap -K leaves the agent that made the new system's package keys running, and that
+# keeps /mnt busy.
+unmount_target() {
+  if [ "$DRY_RUN" = 1 ]; then run umount -R "$MNT"; return 0; fi
+  [ ! -d "$MNT/etc/pacman.d/gnupg" ] || gpgconf --homedir "$MNT/etc/pacman.d/gnupg" --kill gpg-agent </dev/null
+  umount -R "$MNT" </dev/null
+}
+
 # Leaves the disk unmounted however the script ends, so that it can be run again: a disk
 # with something mounted is refused.
 on_exit() {
   local status=$?
   trap - EXIT
   if [ "$MOUNTED" = 1 ]; then
-    umount -R "$MNT" </dev/null || warn "$MNT is still mounted. Before the next try: umount -R /mnt"
+    unmount_target || warn "$MNT is still mounted. Before the next try: umount -R /mnt"
   fi
   if [ "$status" != 0 ] && [ "$ERASING" = 1 ]; then
     say "  $DISK was already being changed and holds no working system now. Fix the cause above and run this again."
@@ -87,7 +95,7 @@ check_system() {
   if [ "$DRY_RUN" = 0 ]; then
     [ "$IN_LIVE" = 1 ] || die "this is not the live system of the Arch ISO. Boot from the ISO first; --dry-run works anywhere."
     [ "$(id -u)" = 0 ] || die "needs root."
-    need loadkeys pvs mdadm btrfs wipefs sgdisk partprobe mkfs.fat mkfs.ext4 mount umount pacman pacstrap genfstab arch-chroot systemctl
+    need loadkeys pvs mdadm btrfs wipefs sgdisk partprobe mkfs.fat mkfs.ext4 mount umount pacman pacstrap gpgconf genfstab arch-chroot systemctl
   fi
   need lsblk udevadm findmnt sed
   [ -f "$BOOTSTRAP" ] || die "bootstrap.sh is not beside install/, so the new system would lack it."
@@ -106,7 +114,7 @@ check_system() {
   if [ "$DRY_RUN" = 0 ]; then
     findmnt -n --mountpoint "$MNT" >/dev/null 2>&1 </dev/null && die "something is mounted at /mnt. Unmount it first: umount -R /mnt"
     # The live system still sets up its package keys when the prompt appears.
-    say "  waiting for the live system to finish starting"
+    say "  waiting for the live system to finish starting (minutes at most; if it stays here, look with: systemctl list-jobs)"
     systemctl is-system-running --wait >/dev/null 2>&1 </dev/null
   fi
   # The network is tried now, because without it the disk would be erased for nothing.
@@ -208,7 +216,7 @@ initrd /initramfs-linux.img
 options root=UUID=$ROOT_UUID rw"
 
   step "for the first start"
-  run systemctl --root="$MNT" enable NetworkManager.service
+  run systemctl --root="$MNT" enable NetworkManager.service systemd-timesyncd.service
   run cp "$BOOTSTRAP" "$MNT/usr/local/bin/bootstrap.sh"
   run chmod 755 "$MNT/usr/local/bin/bootstrap.sh"
 }
@@ -244,8 +252,10 @@ main() {
   erase_and_partition
   mount_target
   install_system
-  run umount -R "$MNT"
-  MOUNTED=0; ERASING=0
+  # From here on the system is complete, whatever happens to the mount.
+  ERASING=0; MOUNTED=0
+  unmount_target ||
+    warn "/mnt is still in use. The system is complete all the same; the reboot below unmounts it."
 
   step "what to do next"
   [ "$DRY_RUN" = 1 ] && say "  ${GREEN}Dry run finished.${RESET} Nothing was changed. After a real run:"

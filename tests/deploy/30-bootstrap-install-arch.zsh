@@ -66,6 +66,11 @@ no_secret
 mv "$STUB_STATE/pacstrap-fails" "$STUB_STATE/pacstrap-works"
 install_run arch.sh -- "${reply[@]}"; assert_rc 0 "the second run"
 
+# Something still uses /mnt at the very end: the system is complete, and that is what it says.
+arch_machine; touch "$STUB_STATE/mnt-busy"
+install_run arch.sh -- "${reply[@]}"; assert_rc 0 "/mnt busy at the end"
+assert_out_has "The system is complete"; assert_out_has "what to do next"; assert_out_lacks "holds no working system"
+
 # Ctrl-C while the packages are installed.
 arch_machine; touch "$STUB_STATE/ctrl-c"
 install_run arch.sh -- "${reply[@]}"; assert_rc 130 "Ctrl-C"

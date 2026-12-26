@@ -8,7 +8,7 @@
 # that installs real packages; tests/run covers the same steps with stand-ins.
 #
 # What keeps it away from this computer: no folder of it is mounted in the machine, no
-# port of the machine is forwarded, no SSH key or agent is handed over, and everything
+# port of the machine but SSH is forwarded (and that only to this computer), no SSH key or agent is handed over, and everything
 # Lima writes (settings, disk, the downloaded image) is in one new folder under /tmp that
 # is removed at the end. Your own Lima machines are in another folder and are not seen.
 #
@@ -86,7 +86,8 @@ step "the last commit of this checkout goes in"
 # --no-local copies the objects instead of linking them; the origin would name a local path.
 git clone -q --no-local "$REPO" "$WORK/DotFiles"
 git -C "$WORK/DotFiles" remote remove origin
-tar -C "$WORK" -cf "$WORK/repo.tar" DotFiles
+# COPYFILE_DISABLE: without it the tar of a Mac adds a ._ file beside each one.
+COPYFILE_DISABLE=1 tar -C "$WORK" -cf "$WORK/repo.tar" DotFiles
 lima copy "$WORK/repo.tar" "$VM:/tmp/repo.tar"
 inside 'mkdir -p ~/Documents && tar -C ~/Documents -xf /tmp/repo.tar && rm /tmp/repo.tar'
 
@@ -94,9 +95,10 @@ step "bootstrap.sh, first run"
 inside 'bash ~/Documents/DotFiles/bootstrap.sh --profile server --yes' || fail "the first run failed"
 
 step "bootstrap.sh, second run: nothing left to do"
-inside 'touch /tmp/after-first; dpkg-query -W > /tmp/packages-first'
+# Names only: the machine may install its own updates in between.
+inside 'dpkg-query -W -f "\${Package}\n" > /tmp/packages-first'
 inside 'bash ~/Documents/DotFiles/bootstrap.sh --profile server --yes' || fail "the second run failed"
-inside 'dpkg-query -W | cmp - /tmp/packages-first' || fail "the second run changed the installed packages"
+inside 'dpkg-query -W -f "\${Package}\n" | cmp - /tmp/packages-first' || fail "the second run changed the installed packages"
 
 step "what should be there"
 inside '~/Documents/DotFiles/setup.sh --check' || fail "setup.sh --check reports drift"

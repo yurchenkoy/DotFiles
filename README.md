@@ -64,20 +64,27 @@ every step, so running it again is safe: it continues where something was missin
 `--dry-run` shows everything and changes nothing. A checkout that `~/.zshrc` already points into is
 used as it is, never pulled, reset or replaced by a second one.
 
-`bash bootstrap.sh --help` has the whole way from a bare machine, step by step, for each system:
+From a bare machine it starts on any other computer, with this line. It only prints the whole way,
+step by step for each system, and leaves the script in the folder for the USB sticks:
+
+```
+curl -fsSLO https://raw.githubusercontent.com/yurchenkoy/DotFiles/main/bootstrap.sh && bash bootstrap.sh --help
+```
 
 - **Mac** — macOS is erased and set up by hand (System Settings → General → Transfer or Reset);
   Apple has no command for it. The script takes over at the first login: Homebrew, the repo,
   `setup.sh`, then `scripts/macos-defaults` (Dock, Finder, typing and window settings; it shows
   what differs and asks once). Some things only a person may allow, such as Accessibility; the
   script lists them at the end.
-- **Arch Linux** — from the live ISO, `bash bootstrap.sh install` installs the system on one disk
-  (GPT, systemd-boot, ext4, no encryption, UEFI only). After the reboot, `bootstrap.sh` again:
+- **Arch Linux** — download the ISO, compare its checksum and write it to a USB stick with
+  balenaEtcher. In the live system, the first line above with ` install` at its end installs Arch on
+  one disk (GPT, systemd-boot, ext4, no encryption, UEFI only). After the reboot, `bootstrap.sh` again:
   packages, paru and the AUR, the repo, `setup.sh`, then `scripts/system-setup` (services, the
   tuigreet login screen, keyboard access for xremap, the Nvidia driver).
-- **Ubuntu server** (26.04) — `bash bootstrap.sh seed /Volumes/CIDATA` fills a second small USB
-  stick; Ubuntu's own installer then waits for `bootstrap.sh install`, which asks the questions.
-  Only the chosen disk is used; other disks stay as they are. After the reboot, `bootstrap.sh`
+- **Ubuntu server** (26.04) — the ISO goes onto a stick in the same way. A second small stick,
+  formatted as FAT with the name CIDATA, is filled with `bash bootstrap.sh seed /Volumes/CIDATA`.
+  With both in the machine, Ubuntu's installer waits and shows the one command that asks the
+  questions. Only the chosen disk is used; other disks stay as they are. After the reboot, `bootstrap.sh`
   again: a server gets the shell, git, Neovim, the command-line tools and Rex, and no desktop.
 
 **The disk.** `install` erases one disk. It never runs on macOS. It shows every disk with what is on
@@ -86,7 +93,8 @@ are in use, hold the live system, or share a RAID array or volume group with ano
 chosen. Still: unplug the disks you want to keep.
 
 **Not run on real hardware yet.** The install parts are tested with stand-ins only (see Tests).
-Try them on a machine or a virtual machine that has nothing to lose first.
+Try them on a machine or a virtual machine that has nothing to lose first. A virtual disk needs a
+serial for the Ubuntu install (QEMU: `serial=test1`), and the machine UEFI for Arch.
 
 ### After the script
 It prints what is left. On Arch: Proton Pass (see Commit signing), `gh auth login` — answer **Yes**

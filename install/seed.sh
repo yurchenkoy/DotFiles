@@ -18,11 +18,7 @@ FILES="seed/user-data:user-data
 seed/meta-data:meta-data
 ../bootstrap.sh:bootstrap.sh
 disk.sh:install/disk.sh
-arch.sh:install/arch.sh
-ubuntu.sh:install/ubuntu.sh
-seed.sh:install/seed.sh
-seed/user-data:install/seed/user-data
-seed/meta-data:install/seed/meta-data"
+ubuntu.sh:install/ubuntu.sh"
 
 main() {
   local dir pair from to answer existing="" missing=""
@@ -40,9 +36,7 @@ main() {
     [ -f "$dir/$to" ] && ! cmp -s "$HERE/$from" "$dir/$to" && existing="$existing $to"
   done <<< "$FILES"
   [ -z "$missing" ] || die "this copy of the repo is incomplete, missing:$missing"
-  for to in install install/seed; do
-    if [ -L "$dir/$to" ] || { [ -e "$dir/$to" ] && [ ! -d "$dir/$to" ]; }; then die "$dir/$to is in the way and is not a folder."; fi
-  done
+  if [ -L "$dir/install" ] || { [ -e "$dir/install" ] && [ ! -d "$dir/install" ]; }; then die "$dir/install is in the way and is not a folder."; fi
 
   if [ -n "$existing" ]; then
     say "  ${YELLOW}⚠${RESET}  would overwrite:$existing"
@@ -51,7 +45,7 @@ main() {
     [ "$answer" = yes ] || die "nothing was copied."
   fi
 
-  mkdir -p "$dir/install/seed" || die "$dir cannot be written to."
+  mkdir -p "$dir/install" || die "$dir cannot be written to."
   # cat, not cp: on FAT, cp on a Mac would add a ._ file beside each one.
   while IFS=: read -r from to; do
     cat "$HERE/$from" > "$dir/$to" || die "could not write $to. Is the stick full or read-only?"

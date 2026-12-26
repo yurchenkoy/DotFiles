@@ -33,7 +33,7 @@ bootstrap.sh — takes a machine from nothing to the state of the DotFiles repo.
   --dir      where the repo goes (default ~/Documents/DotFiles). A checkout that is
              already in use is found by itself and never pulled or reset
   --ref      branch or tag for a first clone, and for the parts install and seed download
-  --yes      do not ask about the link plan, the Mac settings and the installer's log
+  --yes      do not ask about the link plan and the Mac settings
              (pacman, paru and sudo still ask)
   --dry-run  show what would be done; change nothing
 
@@ -57,8 +57,8 @@ Running:
 Bare (this erases the disk you choose; UEFI, Secure Boot off):
   1. On any computer, download the ISO and its SHA-256 from https://archlinux.org/download/
      and compare. They must be equal, else download again:
-       Mac:    shasum -a 256 archlinux-x86_64.iso
-       Linux:  sha256sum archlinux-x86_64.iso
+       Mac:    shasum -a 256 archlinux-*x86_64.iso
+       Linux:  sha256sum archlinux-*x86_64.iso
   2. Write the ISO to a USB stick with balenaEtcher (https://etcher.balena.io): choose the
      file, choose the stick, look at its name and size twice, Flash.
   3. Boot the machine from the stick. Wi-Fi:  iwctl station wlan0 connect "NAME"
@@ -83,10 +83,14 @@ Bare (this erases the disk you choose; unplugging the data disks first is safest
   4. Boot the machine with both sticks in. When the installer says that it waits, press
      Ctrl-Alt-F2 and type the one command it shows. The disk's name is typed in full.
   5. Back on the first screen (Ctrl-Alt-F1), answer the installer's own question with yes.
-     Take the sticks out, let it reboot, log in.
+     It restarts by itself when it is done: take the sticks out then, and log in.
 Running:
   6. bootstrap.sh          (the installer put it in /usr/local/bin; else THE LINE)
   7. Do what the script lists at the end, then log out and in.
+  8. No SSH key given at the install? From your own computer:  ssh-copy-id USER@SERVER
+     and then on the server, to switch password login off:
+       echo 'PasswordAuthentication no' | sudo tee /etc/ssh/sshd_config.d/10-no-password.conf
+       sudo systemctl reload ssh
 EOF
 }
 

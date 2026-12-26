@@ -321,7 +321,12 @@ EOS
 dir="${@[-1]}"; dev="${@[-2]}"; mkdir -p "$dir"
 print -r -- "$dir|$dev" >> "$STUB_STATE/mounts"; put "${dev#/dev/}" 12 "$dir"; save
 EOS
+  stub gpgconf <<'EOS'
+touch "$STUB_STATE/agent-stopped"
+EOS
+  # Busy as long as the agent that pacstrap -K starts still runs.
   stub umount <<'EOS'
+[[ -e "$STUB_STATE/mnt-busy" || ! -e "$STUB_STATE/agent-stopped" && -e "$STUB_STATE/agent-runs" ]] && { echo "umount: ${@[-1]}: target is busy." >&2; exit 32 }
 dir="${@[-1]}"; keep=()
 for l in "${(@f)$(<"$STUB_STATE/mounts")}"; do
   if [[ "${l%%|*}" == "$dir" || "${l%%|*}" == "$dir"/* ]]; then put "${l##*/dev/}" 12 ""; else keep+=("$l"); fi
@@ -334,6 +339,7 @@ for r in "$rows[@]"; do g=("${(@s:|:)r}"); [[ "${g[3]}" == lvm ]] && drop "${g[1
 EOS
   stub pacstrap <<'EOS'
 [[ -e "$STUB_STATE/pacstrap-fails" ]] && exit 1
+touch "$STUB_STATE/agent-runs"; mkdir -p "$INSTALL_TEST_ROOT/mnt/etc/pacman.d/gnupg"
 [[ -e "$STUB_STATE/ctrl-c" ]] && { kill -INT $PPID; exit 0; }
 m="$2"; mkdir -p "$m"/{etc/sudoers.d,usr/local/bin,boot/loader/entries}
 print '# /etc/fstab' > "$m/etc/fstab"; print '#en_US.UTF-8 UTF-8' > "$m/etc/locale.gen"

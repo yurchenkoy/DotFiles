@@ -5,7 +5,7 @@ new_install_case
 
 STICK="$C/Volumes/CIDATA"; mkdir -p "$STICK"
 seed() { : > "$LOG"; print -r -- "${2:-}" > "$C/typed-seed"; run --stdin "$C/typed-seed" bash "$R/install/seed.sh" "$1" }
-wanted=(user-data meta-data bootstrap.sh install/{disk,arch,ubuntu,seed}.sh install/seed/{user-data,meta-data})
+wanted=(user-data meta-data bootstrap.sh install/{disk,ubuntu}.sh)
 
 # ── an empty stick, on a Mac and on Linux ──
 for os in Darwin Linux; do

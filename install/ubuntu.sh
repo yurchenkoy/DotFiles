@@ -56,7 +56,7 @@ check_system() {
 ask_key() {         # sets SSH_KEY, empty for none
   local types='^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+=* ?[[:print:]]*$'
   while :; do
-    ask "Public SSH key, pasted as one line (empty: log in over SSH with the password)"
+    ask "Public SSH key, as one line (empty is fine: add it later with ssh-copy-id, see the end)"
     SSH_KEY="$ANSWER"
     [ -z "$SSH_KEY" ] && return
     if [[ "$SSH_KEY" =~ $types ]] && printf '%s\n' "$SSH_KEY" | ssh-keygen -l -f - ; then return; fi
@@ -161,7 +161,9 @@ main() {
   disk_choose
   SERIAL="$(udev_serial "$DISK")"
   step "the new system"
-  ask_host; ask_user; ask_password; ask_key
+  ask_host; ask_user
+  say "  This console has the US keyboard layout, and so will the server. Mind that in the password."
+  ask_password; ask_key
   step "what the installer will be told"
   autoinstall_text "(hidden)" | sed 's/^/  /'
   if [ -n "$SSH_KEY" ]; then say "  SSH: with this key only, no password login"
@@ -174,8 +176,10 @@ main() {
   [ "$DRY_RUN" = 1 ] && say "  ${GREEN}Dry run finished.${RESET} Nothing was changed. After a real run:"
   say "  1. Ctrl-Alt-F1, back to the installer"
   say "  2. it asks \"Continue with autoinstall? (yes|no)\": answer yes. From there $DISK is erased"
-  say "  3. when it is done: reboot, take both sticks out, log in as $USER_NAME"
+  say "  3. it restarts by itself when it is done: take both sticks out then, log in as $USER_NAME"
+  say "     (if the installer waits again, the machine started from the stick once more)"
   say "  4. bootstrap.sh"
+  [ -n "$SSH_KEY" ] || say "  5. from your own computer: ssh-copy-id $USER_NAME@<address of the server>"
 }
 
 main "$@"
