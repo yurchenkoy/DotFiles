@@ -1,0 +1,33 @@
+#cloud-config
+# The first file the Ubuntu Server installer reads, from the stick named CIDATA. It only
+# makes the installer wait; install/ubuntu.sh then writes the real answers.
+autoinstall:
+  version: 1
+  early-commands:
+    - |
+      set -e
+      medium=""
+      for label in CIDATA cidata; do
+        if [ -e "/dev/disk/by-label/$label" ]; then medium="/dev/disk/by-label/$label"; fi
+      done
+      [ -n "$medium" ] || { echo "The stick named CIDATA was not found."; exit 1; }
+      mkdir -p /run/dotfiles /run/dotfiles-medium
+      mount -o ro "$medium" /run/dotfiles-medium
+      cp /run/dotfiles-medium/bootstrap.sh /run/dotfiles/
+      cp -R /run/dotfiles-medium/install /run/dotfiles/
+      umount /run/dotfiles-medium
+      message="
+      The installer is waiting for your answers. Nothing has been changed yet.
+        1. press Ctrl-Alt-F2
+        2. type:  sudo bash /run/dotfiles/install/ubuntu.sh
+      "
+      echo "$message"
+      echo "$message" > /dev/console || true
+      while [ ! -f /run/dotfiles/go ]; do sleep 1; done
+  # Fits no disk, on purpose. Without a storage section the installer takes the largest
+  # disk, so if the wait ends early this file must lead to an error and nothing else.
+  storage:
+    layout:
+      name: direct
+      match:
+        serial: "no-disk-chosen"
