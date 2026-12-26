@@ -32,19 +32,41 @@ print -r -- "repo:    $REPO"
 print -r -- "sandbox: $SANDBOX"
 print ""
 
-pass=0; failed=()
+# One subshell per case: a failed assertion exits it, and nothing leaks between cases.
+# (`fail` exits 1. Reaching the end of the file is a pass, whatever the status of
+# its last command; a file that does not even parse is caught first.)
+run_case() { zsh -n "$1" || exit 1; CASE="$2"; source "$TESTS/lib.zsh"; source "$1"; exit 0; }
+
+files=(); names=()
 for file in "$TESTS"/deploy/*.zsh(N) "$TESTS"/waybar/*.zsh(N) "$TESTS"/tools/*.zsh(N); do
   name="${file:t:r}"; [[ "${file:h:t}" == deploy ]] || name="${file:h:t}-$name"
   if (( $# )); then
     hit=0; for w in "$@"; do [[ "$name" == *"$w"* ]] && hit=1; done
     (( hit )) || continue
   fi
-  # One subshell per case: a failed assertion exits it, and nothing leaks between cases.
-  # (`fail` exits 1. Reaching the end of the file is a pass, whatever the status of
-  # its last command; a file that does not even parse is caught first.)
-  out="$( { zsh -n "$file" || exit 1; CASE="$name"; source "$TESTS/lib.zsh"; source "$file"; exit 0; } 2>&1 )"
-  if (( $? == 0 )); then print -r -- "ok    $name"; pass=$(( pass + 1 ))
-  else print -r -- "FAIL  $name"; print -r -- "$out"; failed+=("$name"); fi
+  files+=("$file"); names+=("$name")
+done
+
+# The deploy cases share nothing but the processor, so a few run side by side. The other
+# suites measure times and run alone, after them. The output keeps the order of the names.
+setopt no_bg_nice; cores="$(getconf _NPROCESSORS_ONLN 2>/dev/null)"; [[ "$cores" == <1-> ]] || cores=2
+slots=$(( cores > 3 ? cores - 2 : cores ))
+results="$SANDBOX/.results"; mkdir -p "$results"
+for (( i = 1; i <= ${#files}; i++ )); do
+  [[ "${files[i]:h:t}" == deploy ]] || continue
+  while (( ${#jobstates} >= slots )); do sleep 0.1; done
+  ( ( run_case "${files[i]}" "${names[i]}" ) > "$results/$i.out" 2>&1; print $? > "$results/$i.status" ) &
+done
+pass=0; failed=()
+for (( i = 1; i <= ${#files}; i++ )); do
+  if [[ "${files[i]:h:t}" == deploy ]]; then
+    while [[ ! -s "$results/$i.status" ]] && (( ${#jobstates} )); do sleep 0.1; done
+  else
+    wait
+    ( run_case "${files[i]}" "${names[i]}" ) > "$results/$i.out" 2>&1; print $? > "$results/$i.status"
+  fi
+  if [[ -s "$results/$i.status" && "$(<"$results/$i.status")" == 0 ]]; then print -r -- "ok    ${names[i]}"; pass=$(( pass + 1 ))
+  else print -r -- "FAIL  ${names[i]}"; cat "$results/$i.out"; failed+=("${names[i]}"); fi
 done
 
 print ""

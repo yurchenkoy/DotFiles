@@ -386,3 +386,22 @@ EOS
     'exec sed.real "$@"' > "$BIN/sed"
   chmod +x "$BIN/sed"
 }
+
+# ── for the cases about choosing a disk ──
+NOTHING="$DISK_WRITERS|umount|genfstab|arch-chroot"
+# refused DISK REASON...: typed in full, and still not taken.
+refused() {
+  local name="$1" why; shift
+  install_run arch.sh -- us "$name"
+  assert_rc 1 "$name must be refused"; assert_no_calls "$NOTHING" "$name was refused"
+  for why; do assert_reason "$name" "$why"; done
+}
+# erased DISK [ARRAY]: a full run on it, with nothing else touched.
+erased() { arch_answers "$1" "ERASE $1"; install_run arch.sh -- "${reply[@]}"; assert_rc 0 "installing on $1"; only_touches "$@" }
+# before FIRST SECOND: both were run, in this order.
+before() {
+  local a b; a="$(grep -nF -- "$1" "$LOG" | sed -n 1p)"; b="$(grep -nF -- "$2" "$LOG" | sed -n 1p)"
+  [[ -n "$a" && -n "$b" ]] && (( ${a%%:*} < ${b%%:*} )) || fail "'$1' must run before '$2'"$'\n'"$(<"$LOG")"
+}
+
+pv() { print -r -- "$1" >> "$STUB_STATE/pvs" }      # a line of `pvs`
