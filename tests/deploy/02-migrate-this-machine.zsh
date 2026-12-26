@@ -43,7 +43,7 @@ assert_link "$H/.config/clangd/config.yaml" "$R/configs/clangd/config.yaml"
 
 # No real file was lost or altered, and nothing needed a backup (links only).
 OUT="$migration_out"
-files_after="$(contents "$H" | grep -v '^\.local/state/dotfiles/deployed|')"
+files_after="$(contents "$H" | grep -Ev '^\.local/state/dotfiles/(deployed|profile)\|')"
 assert_same "real files in the home" "$files_before" "$files_after"
 assert_absent "$H/.local/state/dotfiles/backup"
 assert_file "$H/.config/fuzzel/colors.ini" "[colors] generated, live only"

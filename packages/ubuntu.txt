@@ -1,0 +1,32 @@
+# Ubuntu Server packages: the command line this repo configures, no desktop. One package per
+# line; `#` starts a comment. setup.sh installs whatever is missing with apt-get.
+# Names and versions were checked for 26.04. 24.04 lacks starship and has a fzf without
+# `fzf --zsh`, so older releases are not a tested target.
+#
+# Not here on purpose:
+#   neovim, gh         pinned downloads, packages/releases.txt says why
+#   tree-sitter-cli    too old for nvim-treesitter; Mason fetches one when none is on PATH
+#   zsh-completions    Ubuntu has no package of it, and a server does without
+#   rex                Ubuntu's `rex` is an unrelated Perl tool; setup.sh installs ours
+
+# --- shell and CLI ---
+zsh
+zsh-autosuggestions
+starship
+eza
+fd-find                   # the command is `fdfind`; setup.sh links ~/.local/bin/fd to it
+fzf
+ripgrep
+zoxide
+tree
+jq
+git
+
+# --- what neovim's plugins need: Mason and treesitter download, unpack and compile ---
+build-essential
+curl
+ca-certificates
+unzip
+nodejs
+npm
+python3-venv              # `venv` in zsh

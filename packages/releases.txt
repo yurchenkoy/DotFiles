@@ -1,0 +1,13 @@
+# Programs taken from their makers' release pages on Ubuntu, because its packages do not do:
+#   neovim   26.04 has 0.11; nvim-treesitter needs 0.12, below that LazyVim holds it back
+#   gh       its makers call the Ubuntu packages broken (deprecated GitHub APIs)
+# setup.sh unpacks each into ~/.local/share/dotfiles/releases/<name>-<version> and links the
+# binary into ~/.local/bin. Nothing is unpacked unless the checksum matches.
+# To update one: put the new version, URLs and checksums here and re-run ./setup.sh. The
+# checksum is the asset's `digest` in https://api.github.com/repos/OWNER/REPO/releases/latest
+#
+# name  version  arch (dpkg's name)  url  sha256  path of the binary in the archive
+neovim  0.13.0   amd64  https://github.com/neovim/neovim/releases/download/v0.13.0/nvim-linux-x86_64.tar.gz   c5729f72f4e1928b5a986237f6b9e0751471724734389c3d6110dab857a805a0  nvim-linux-x86_64/bin/nvim
+neovim  0.13.0   arm64  https://github.com/neovim/neovim/releases/download/v0.13.0/nvim-linux-arm64.tar.gz    2b7008f7f7dbf794b5d9e9a21422d629b4e46df98954b67eca1e0700c21f98b8  nvim-linux-arm64/bin/nvim
+gh      2.108.0  amd64  https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz   09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e  gh_2.108.0_linux_amd64/bin/gh
+gh      2.108.0  arm64  https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_arm64.tar.gz   46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02  gh_2.108.0_linux_arm64/bin/gh
