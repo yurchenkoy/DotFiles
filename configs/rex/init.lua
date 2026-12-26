@@ -4,7 +4,7 @@ rex.bind("cmd+s", "pane.split", { direction = "down" })
 
 -- Move between splits, vim-style (replaces cmd+k session picker default)
 rex.bind("cmd+h", "pane.focus.left")
-rex.bind("cmd+j", "pane.focus.down")
+-- (cmd+j, the pane below, is at the end: with none below it jumps between the plan desk and a Claude)
 rex.bind("cmd+k", "pane.focus.up")
 rex.bind("cmd+l", "pane.focus.right")
 
@@ -95,7 +95,7 @@ local function claude_run_dir()
 end
 
 -- A Claude pane, or Claude's Neovim (which leaves <its block>.pane in the run folder).
-local function claude_owns(block)
+local function is_claude(block)
   local file = io.open(claude_run_dir() .. "/" .. block:gsub("^block:", "") .. ".pane", "r")
   if file then
     file:close()
@@ -106,6 +106,12 @@ local function claude_owns(block)
     if rec.app == "claude-code" or rec.effective_app == "claude-code" then
       return true
     end
+  end
+  return false
+end
+local function claude_owns(block)
+  if is_claude(block) then
+    return true
   end
   -- A Claude left out of sight by its view: ⌘G anywhere brings it back.
   local lost = rex.exec({ "sh", "-c", 'ls "$1"/*.detached', "sh", claude_run_dir() })
@@ -144,22 +150,43 @@ rex.action({
 })
 rex.bind("cmd+g", "claude_prompt") -- (elsewhere: Find Next)
 
--- The plan desk and a Claude's own tab, one key both ways (⌘O, as Vim's Ctrl+O jumps back): on the desk, to the
--- Claude selected there; anywhere else, back to the desk. The desk (plan-desk,
--- lua/plan_desk/jump.lua) keeps <run folder>/desk.jump: its own block, then the selected
--- Claude's; desk.jumped tells it to let go of that Claude's pane, so the tab has its own size.
+-- ⌘J: the pane below, as before. With none below, the plan desk and a Claude's own tab, both
+-- ways: on the desk to the Claude selected there, in a Claude back to the desk. The desk
+-- (plan-desk, lua/plan_desk/jump.lua) keeps <run folder>/desk.jump: its own block, then the
+-- selected Claude's; desk.jumped tells it to let go of that Claude's pane, so the tab has its
+-- own size.
+local function pane_below(ctx)
+  local view = rex.call("session.view", { session_id = ctx.session_id or rex.session_id })
+  for _, w in ipairs(view and view.windows or {}) do
+    for _, l in ipairs(w.layers or {}) do
+      if l.kind == "tiled" and l.layout then
+        local me, others = nil, {}
+        for _, c in ipairs(leaves(l.layout, {})) do
+          if c.id == ctx.block_id then me = c else others[#others+1] = c end
+        end
+        if me then return neighbor(me, others, "down") ~= nil end
+      end
+    end
+  end
+  return false
+end
+
 rex.action({
   name = "plan_desk",
-  title = "Plan Desk: Desk ↔ Claude",
+  title = "Pane Below, or Plan Desk ↔ Claude",
   run = function(ctx)
     local dir = claude_run_dir()
     local file = io.open(dir .. "/desk.jump", "r")
-    if not file then
-      error("no plan desk is open", 0)
+    local desk, claude
+    if file then
+      desk, claude = file:read("*l"), file:read("*l")
+      file:close()
     end
-    local desk, claude = file:read("*l"), file:read("*l")
-    file:close()
-    local there = ctx.block_id == desk
+    local there = desk ~= nil and ctx.block_id == desk
+    if not desk or pane_below(ctx) or not (there or is_claude(ctx.block_id)) then
+      rex.client.queue("pane.focus.down")
+      return "pane below"
+    end
     local goal = there and claude or desk
     if not goal or goal == "" then
       error("no Claude is selected on the plan desk", 0)
@@ -183,4 +210,4 @@ rex.action({
     return goal
   end,
 })
-rex.bind("cmd+o", "plan_desk")
+rex.bind("cmd+j", "plan_desk")
