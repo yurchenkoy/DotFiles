@@ -56,6 +56,7 @@ assert_same "home after a declined switch" "$before" "$(snapshot "$H")"
 : > "$STUB_STATE/installed"; : > "$LOG"            # so that a server that wants AUR packages would ask for them
 run "$R/setup.sh" --profile server --yes; assert_rc 0 "desktop to server"
 grep -q '^paru' "$LOG" && fail "a server asked for AUR packages"
+grep -q 'pacman -S' "$LOG" && fail "a server was given the desktop list of packages"
 assert_out_lacks "scripts/theme-apply ("; assert_out_lacks "greetd:"; assert_out_lacks "wallpaper at"
 PROFILE=server
 assert_clean

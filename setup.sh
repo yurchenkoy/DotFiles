@@ -213,6 +213,10 @@ elif [[ "$OS" == linux ]]; then
   if (( ! $+commands[pacman] )); then
     warn "neither pacman nor apt-get found: the package lists are for Arch and Ubuntu. Install their contents by hand."
     TODO+=("install the packages in packages/arch.txt and packages/aur.txt with this distro's tools")
+  elif [[ "$PROFILE" == server ]]; then
+    # Both lists are the desktop's. Ubuntu is the server this repo knows.
+    warn "the Arch lists are for a desktop, so nothing was installed for this server"
+    TODO+=("install the part \"shell and CLI\" of packages/arch.txt by hand")
   else
     # pacman -T prints the entries nothing installed satisfies (it knows `provides`,
     # so waybar-git counts as waybar). It exits non-zero when it prints any.
@@ -227,12 +231,9 @@ elif [[ "$OS" == linux ]]; then
         || { problem "pacman did not finish. Fix that and re-run, or skip with --no-packages."; }
     fi
 
-    aur=()
-    [[ "$PROFILE" == desktop ]] && aur=( ${(f)"$(read_list "$REPO_DIR/packages/aur.txt")"} )
-    missing=()
-    (( ${#aur[@]} )) && missing=( ${(f)"$(pacman -T "${aur[@]}" 2>/dev/null)"} )
-    if (( ${#aur[@]} == 0 )); then :         # a server: the list is all desktop
-    elif (( ${#missing[@]} == 0 )); then ok "AUR: all ${#aur[@]} installed"
+    aur=( ${(f)"$(read_list "$REPO_DIR/packages/aur.txt")"} )
+    missing=( ${(f)"$(pacman -T "${aur[@]}" 2>/dev/null)"} )
+    if (( ${#missing[@]} == 0 )); then ok "AUR: all ${#aur[@]} installed"
     elif (( ! $+commands[paru] )); then
       warn "paru not found, so these AUR packages were not installed: ${missing[*]}"
       TODO+=("install paru (https://aur.archlinux.org/packages/paru: needs base-devel, then git clone + makepkg -si), then re-run ./setup.sh")
