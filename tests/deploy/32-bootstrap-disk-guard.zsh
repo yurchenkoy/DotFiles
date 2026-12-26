@@ -175,6 +175,8 @@ for t in "e75caf8f-f680-4cee-afa3-b001e56efc2d Windows Storage Spaces" "5808c8aa
   arch_machine; set_blk nvme0n1p2 FSTYPE ""; set_blk nvme0n1p2 PARTTYPE ${t%% *}; refused nvme0n1 "nvme0n1p2 is marked as part of ${t#* }"
 done
 arch_machine; set_blk nvme0n1p2 FSTYPE ntfs; set_blk nvme0n1p2 PARTTYPE 0x42; refused nvme0n1 "a Windows dynamic disk"     # the first part of a spanned volume
+arch_machine; set_blk nvme0n1p2 FSTYPE ntfs; print -rl -- 0x7 0x42 > "$STUB_STATE/table"; refused nvme0n1 "nvme0n1 is marked as part of a Windows dynamic disk"
+arch_machine; print -rl -- 0x7 0x83 > "$STUB_STATE/table"; erased nvme0n1
 arch_machine; set_blk nvme0n1p2 PARTTYPE 0xfd; erased nvme0n1          # only the label of the partition is old
 arch_machine; set_blk nvme0n1p2 FSTYPE apfs; erased nvme0n1; assert_out_has "Fusion Drive"
 
@@ -210,6 +212,10 @@ assert_rc 1 "another serial at the second look"; [[ ! -e "$ROOT_DIR/run/dotfiles
 ubuntu_machine; set_blk nvme0n1p2 FSTYPE LVM2_member; set_blk sda1 FSTYPE LVM2_member
 pv "/dev/nvme0n1p2|uuid-1|ubuntu-vg|0|used"; pv "/dev/sda1|uuid-2|ubuntu-vg|0|used"
 urefused nvme0n1 "has the same name ('ubuntu-vg') as the one on sda1"
+
+# A copy of the disk beside it: pvs names only one of the two.
+ubuntu_machine; for d in nvme0n1p2 sda1; do set_blk $d FSTYPE LVM2_member; set_blk $d UUID pv-uuid; done; pv "/dev/nvme0n1p2|uuid-1|data|0|used"
+urefused nvme0n1 "its LVM volume has a copy on sda1" "leave it out until the new system has started"
 
 # ── the one function that writes, called directly ──
 arch_machine
@@ -247,7 +253,7 @@ guard 1 "a partition inside that array"    "$chosen disk_write wipefs --all /dev
 unguarded() {
   local tools='wipefs|sgdisk|sfdisk|gdisk|fdisk|parted|partprobe|partx|dd|blkdiscard|mkfs[.a-z0-9]*|mke2fs|mkswap|swapon|cryptsetup|(vg|lv|pv)(change|create|remove|reduce|extend|resize)|mdadm|dmsetup|zpool|bcachefs|blockdev|nvme (format|sanitize|write)|hdparm|sg_[a-z]+|shred|tune2fs|resize2fs|e2label|fatlabel|mount|losetup|badblocks'
   grep -nH '' "$@" | sed -E -e '/^[^:]*:[0-9]+:[[:space:]]*#/d' -e 's/[[:space:]]#.*$//' -e '/^[^:]*:[0-9]+:  +need /d' \
-    -e 's/mdadm --examine//g' -e 's/wipefs --no-act//g' -e "s/disk_write ($tools)//g" -e 's/crypto_LUKS[^)]*\)//' |
+    -e 's/mdadm --examine//g' -e 's/wipefs --no-act//g' -e 's/partx --show//g' -e "s/disk_write ($tools)//g" -e 's/crypto_LUKS[^)]*\)//' |
     grep -E "(^|[^A-Za-z0-9_./\$-])($tools)([^A-Za-z0-9_-]|\$)|>[[:space:]]*\"?(/dev/[^n]|\\\$(DISK|ESP|ROOT)|/dev/\\\$)"
 }
 scripts=("$REPO"/install/*.sh)

@@ -47,7 +47,7 @@ check_system() {
     [ ! -e "$FLAG" ] || die "the installer is not waiting any more. Start the machine again to answer anew."
     need openssl
   fi
-  need lsblk udevadm findmnt wipefs readlink sed ssh-keygen
+  need lsblk udevadm findmnt wipefs partx readlink sed ssh-keygen
   ok "ready"
 }
 
@@ -176,6 +176,7 @@ main() {
   [ "$DRY_RUN" = 1 ] && say "  ${GREEN}Dry run finished.${RESET} Nothing was changed. After a real run:"
   say "  1. Ctrl-Alt-F1, back to the installer"
   say "  2. it asks \"Continue with autoinstall? (yes|no)\": answer yes. From there $DISK is erased"
+  say "     plug no disk in before the new system has started: the installer looks for $DISK again at every step"
   say "  3. it restarts by itself when it is done: take both sticks out then, log in as $USER_NAME"
   say "     (if the installer waits again, the machine started from the stick once more)"
   say "  4. bootstrap.sh"

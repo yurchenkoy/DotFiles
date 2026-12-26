@@ -307,6 +307,10 @@ exit 1
 EOS
 
   # The ones that write. They change the table the way the real ones change a disk.
+  stub partx <<'EOS'
+[[ "$1 $2 $3 $4" == "--show --noheadings --output TYPE" && $# == 5 ]] || exit 64
+[[ -e "$STUB_STATE/table" ]] && cat "$STUB_STATE/table" || exit 1
+EOS
   stub wipefs <<'EOS'
 if [[ "$1 $2 $3 $4" == "--no-act --noheadings --output TYPE" && $# == 5 ]]; then
   k="${5#/dev/}"; get "$k" || exit 1; [[ ! -e "$STUB_STATE/sig/$k" ]] || cat "$STUB_STATE/sig/$k"; exit

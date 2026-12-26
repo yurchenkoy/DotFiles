@@ -153,6 +153,9 @@ human() {
 }
 
 # ── judging one disk ──────────────────────────────────────────────────────────
+# The installer looks for the disk again at every step, long after this script is done.
+KEEP_OUT="unplug that disk and leave it out until the new system has started"
+
 refuse() { case "$WHY" in *"$1"*) ;; *) WHY="${WHY:+$WHY; }$1" ;; esac; }
 note()   { case "$NOTES" in *"$1"*) ;; *) NOTES="${NOTES:+$NOTES; }$1" ;; esac; }
 
@@ -197,7 +200,7 @@ judge_btrfs() {     # judge_btrfs KNAME UUID
   whole "a btrfs filesystem" "$want"
 }
 
-judge_lvm() {       # judge_lvm KNAME
+judge_lvm() {       # judge_lvm KNAME UUID
   local line pv id vg missing used group="" name="" found=0 devices=""
   while IFS='|' read -r pv id vg missing used; do
     [ "$pv" = "/dev/$1" ] && { found=1; group="$id"; name="$vg"; [ -z "$id" ] && [ -n "$used" ] && found=0; }
@@ -219,9 +222,12 @@ judge_lvm() {       # judge_lvm KNAME
   if [ "${MATCH_BY_SERIAL:-0}" = 1 ]; then
     while IFS='|' read -r pv id vg missing used; do
       [ -n "$id" ] && [ "$id" != "$group" ] && [ "$vg" = "$name" ] &&
-        refuse "its LVM group has the same name ('$name') as the one on ${pv#/dev/}, and the installer would mix them up; unplug that disk"
+        refuse "its LVM group has the same name ('$name') as the one on ${pv#/dev/}, and the installer would mix them up; $KEEP_OUT"
     done <<< "$PVS"
   fi
+  # pvs lists only one of two disks when one is a copy of the other.
+  members LVM2_member "$2"
+  [ -z "$ELSEWHERE" ] || refuse "its LVM volume has a copy on$ELSEWHERE, and the two cannot be told apart; $KEEP_OUT"
   note "holds all of the LVM group '$name'"
   case "$VOLUME_GROUPS" in *"$name$devices"$'\n'*) ;; *) VOLUME_GROUPS="$VOLUME_GROUPS$name$devices"$'\n' ;; esac
 }
@@ -254,7 +260,7 @@ judge_unknown() {   # judge_unknown KNAME PARTTYPE
   for type in $found; do
     case "$type" in gpt|PMBR|dos) ;; *) names="$names $type" ;; esac
   done
-  if [ -n "$names" ]; then refuse "$1 holds more than one thing or something unclear ($(readable "${names# }"))"; return; fi
+  if [ -n "$names" ]; then refuse "$1 holds more than one thing or something unclear ($(readable "${names# }")); if none of it is needed, clear it by hand first"; return; fi
   case "$2" in      # always without contents: BIOS boot, Microsoft reserved, an MBR extended partition
     21686148-6449-6e6f-744e-656564454649|e3c9e316-0b5c-4db8-817d-f92df00215ae|0x5|0xf|0x85) ;;
     *) note "$1 is empty, or holds something that is not recognised" ;;
@@ -303,17 +309,22 @@ judge() {
     judge_type "$kname" "$ptype" "$fs"
     case "$fs" in
       vfat|exfat|ntfs|ext2|ext3|ext4|xfs|f2fs|swap|swsuspend|iso9660|udf|squashfs|hfsplus) ;;
-      # A disk with partitions has no type of its own.
+      # With partitions on it, a disk normally has no type of its own.
       '') [ "$kname" = "$disk" ] && [ "${#rows[@]}" -gt 1 ] || judge_unknown "$kname" "$ptype" ;;
       apfs) note "holds an APFS volume ($kname); on a Mac with a Fusion Drive its other half is on another disk" ;;
       crypto_LUKS|BitLocker) note "holds encrypted data ($kname), and what is inside cannot be seen" ;;
       linux_raid_member) judge_raid "$kname" "$uuid" ;;
-      LVM2_member)       judge_lvm "$kname" ;;
+      LVM2_member)       judge_lvm "$kname" "$uuid" ;;
       btrfs)             judge_btrfs "$kname" "$uuid" ;;
       *) refuse "$kname holds $fs, and what else belongs to it cannot be determined" ;;
     esac
   done
 
+  # The partitions of a Windows dynamic disk come from a database at its end, so they may
+  # not carry the mark that its partition table has.
+  for type in $(partx --show --noheadings --output TYPE "/dev/$disk" 2>/dev/null </dev/null); do
+    [ "$type" = 0x42 ] && judge_type "$disk" 0x42 ""
+  done
   seq="$(disk_seq "$disk")"
   [ -n "$seq" ] || refuse "the kernel gives no number for it, so a swapped disk would not be noticed"
   serial="$(udev_serial "$disk")" || serial=""
@@ -356,7 +367,7 @@ judge_lookup() {    # judge_lookup DISK SERIAL WWN
       field "$row" KNAME; name="$FIELD"
       [ "$name" = "$1" ] && continue
       other="$(udev_wwn "$name")" || { refuse "the WWN of $name cannot be read, so this one may not be unique"; continue; }
-      [ "$other" = "$3" ] && refuse "$name reports the same WWN ($3), and the installer could erase that one instead; unplug it"
+      [ "$other" = "$3" ] && refuse "$name reports the same WWN ($3), and the installer could erase that one instead; $KEEP_OUT"
     done
   fi
   for value in "$3" "${2// /_}"; do

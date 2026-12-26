@@ -97,7 +97,7 @@ check_system() {
     [ "$(id -u)" = 0 ] || die "needs root."
     need loadkeys pvs mdadm btrfs sgdisk partprobe mkfs.fat mkfs.ext4 mount umount pacman pacstrap gpgconf genfstab arch-chroot systemctl
   fi
-  need lsblk udevadm findmnt wipefs readlink sed
+  need lsblk udevadm findmnt wipefs partx readlink sed
   [ -f "$BOOTSTRAP" ] || die "bootstrap.sh is not beside install/, so the new system would lack it."
   [ -r "$SYS/sys/firmware/efi/fw_platform_size" ] && read -r size < "$SYS/sys/firmware/efi/fw_platform_size"
   if [ "$size" = 64 ]; then ok "64-bit UEFI"
