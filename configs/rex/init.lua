@@ -143,3 +143,44 @@ rex.action({
   run = claude_key("view"),
 })
 rex.bind("cmd+g", "claude_prompt") -- (elsewhere: Find Next)
+
+-- The plan desk and a Claude's own tab, one key both ways (⌘O, as Vim's Ctrl+O jumps back): on the desk, to the
+-- Claude selected there; anywhere else, back to the desk. The desk (plan-desk,
+-- lua/plan_desk/jump.lua) keeps <run folder>/desk.jump: its own block, then the selected
+-- Claude's; desk.jumped tells it to let go of that Claude's pane, so the tab has its own size.
+rex.action({
+  name = "plan_desk",
+  title = "Plan Desk: Desk ↔ Claude",
+  run = function(ctx)
+    local dir = claude_run_dir()
+    local file = io.open(dir .. "/desk.jump", "r")
+    if not file then
+      error("no plan desk is open", 0)
+    end
+    local desk, claude = file:read("*l"), file:read("*l")
+    file:close()
+    local there = ctx.block_id == desk
+    local goal = there and claude or desk
+    if not goal or goal == "" then
+      error("no Claude is selected on the plan desk", 0)
+    end
+    local ok, block = pcall(rex.block, goal)
+    if not (ok and block and block.session_id) then
+      error(there and "that Claude's pane is gone" or "the plan desk's pane is gone", 0)
+    end
+    local _, err = rex.session.focus_block({ session_id = block.session_id, block_id = goal })
+    if err then
+      error(err, 0)
+    end
+    if there then
+      local mark = io.open(dir .. "/desk.jumped", "w")
+      if mark then
+        mark:write(goal, "\n")
+        mark:close()
+      end
+    end
+    rex.client.queue("session.select", { session_id = block.session_id })
+    return goal
+  end,
+})
+rex.bind("cmd+o", "plan_desk")
