@@ -56,7 +56,7 @@ paths="$(yaml_paths "$(file)")" || fail "the file cannot be read"
 
 # ── serials: odd ones survive, those the installer would misread are refused ──
 for serial in "it's: a #1 \\ \"x\" {y} - ]" "- match: {}" "  two  spaces " "'" "null" "match:"; do
-  ubuntu_machine; print -r -- "$serial" > "$STUB_STATE/udev/nvme0n1"
+  ubuntu_machine; print -r -- "$serial" > "$STUB_STATE/udev/nvme0n1"; ln -s ../../nvme0n1 "$ROOT_DIR/dev/disk/by-id/nvme-${serial// /_}"
   ubuntu_answers nvme0n1 "ERASE nvme0n1"; install_run ubuntu.sh -- "${reply[@]}"
   assert_rc 0 "serial <$serial>"
   match="$(yaml_paths "$(file)" | grep -F 'storage.layout.match')"

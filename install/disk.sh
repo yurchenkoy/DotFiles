@@ -12,7 +12,10 @@
 #   4. The name is typed in full, and after all other questions `ERASE <name>` as well.
 #      Then everything is read again and must be the same.
 #   5. Every command that writes to a device goes through disk_write, which looks up
-#      that each device it names is the chosen disk or lies on it alone.
+#      that each device it names is the chosen disk or lies on it alone, and that the name
+#      still means the disk that was chosen.
+#   6. What the Ubuntu installer would look up by itself is looked up here first, in the
+#      same way, and a disk it could take for another is refused.
 #
 # The sourcing script sets DRY_RUN and IN_LIVE, sets MATCH_BY_SERIAL=1 when the disk is
 # handed on by its serial, and defines live_medium (see disk_scan).
@@ -71,7 +74,7 @@ run() {
 }
 
 # ── reading what is there ─────────────────────────────────────────────────────
-COLS=KNAME,PKNAME,TYPE,SIZE,RO,TRAN,MODEL,SERIAL,FSTYPE,LABEL,UUID,MOUNTPOINTS
+COLS=KNAME,PKNAME,TYPE,SIZE,RO,TRAN,MODEL,SERIAL,FSTYPE,LABEL,UUID,PARTTYPE,MOUNTPOINTS
 
 # field ROW KEY: sets FIELD from one line of `lsblk -P`. lsblk writes a quote inside a
 # value as \x22, so the next quote always ends the value.
@@ -111,11 +114,36 @@ disks_under() {
   printf '%s' "$names"
 }
 
-# udev's ID_SERIAL. lsblk shows a shorter one; the Ubuntu installer compares this one.
-udev_serial() {
+udev_value() {      # udev_value DISK KEY
   local text
   text="$(udevadm info --query=property --name="/dev/$1" 2>/dev/null </dev/null)" || return 1
-  printf '%s\n' "$text" | sed -n 's/^ID_SERIAL=//p'
+  printf '%s\n' "$text" | sed -n "s/^$2=//p"
+}
+# lsblk shows a shorter serial; the Ubuntu installer compares this one.
+udev_serial() { udev_value "$1" ID_SERIAL; }
+# The second name of a disk, the one the installer prefers. Only zeros is none.
+udev_wwn() {
+  local key value
+  for key in ID_WWN_WITH_EXTENSION ID_WWN; do
+    value="$(udev_value "$1" "$key")" || return 1
+    [ -n "${value//[0x]/}" ] && { printf '%s' "$value"; return 0; }
+  done
+  return 0
+}
+
+# The kernel gives every disk that is attached a number of its own and never uses one
+# twice, so this notices a disk that was swapped for an equal one under the same name.
+disk_seq() {
+  local seq=""
+  [ -r "$SYS/sys/block/$1/diskseq" ] && read -r seq < "$SYS/sys/block/$1/diskseq"
+  printf '%s' "$seq"
+}
+
+# readable TEXT: a label for people to read. lsblk writes unusual characters as \xNN.
+readable() {
+  local text
+  text="$(printf '%b' "$1")"
+  printf '%s' "${text//[[:cntrl:]]/}"
 }
 
 human() {
@@ -187,15 +215,57 @@ judge_lvm() {       # judge_lvm KNAME
     esac
     [ "$missing" = 0 ] || refuse "part of the LVM group '$name' with a member missing"
   done <<< "$PVS"
+  # The installer tells groups apart by name only.
+  if [ "${MATCH_BY_SERIAL:-0}" = 1 ]; then
+    while IFS='|' read -r pv id vg missing used; do
+      [ -n "$id" ] && [ "$id" != "$group" ] && [ "$vg" = "$name" ] &&
+        refuse "its LVM group has the same name ('$name') as the one on ${pv#/dev/}, and the installer would mix them up; unplug that disk"
+    done <<< "$PVS"
+  fi
   note "holds all of the LVM group '$name'"
   case "$VOLUME_GROUPS" in *"$name$devices"$'\n'*) ;; *) VOLUME_GROUPS="$VOLUME_GROUPS$name$devices"$'\n' ;; esac
+}
+
+# Partition types whose contents can be one part of something on several disks, although
+# the partition itself shows a plain file system or nothing (names: util-linux).
+judge_type() {      # judge_type KNAME PARTTYPE FSTYPE
+  local what=""
+  case "$2" in
+    e75caf8f-f680-4cee-afa3-b001e56efc2d) what="Windows Storage Spaces" ;;
+    5808c8aa-7e8f-42e0-85d2-e1e90434cfb3|af9b60a0-1431-4f62-bc68-3311714a69ad|0x42) what="a Windows dynamic disk" ;;
+    53746f72-6167-11aa-aa11-00306543ecac) what="Apple Core Storage" ;;
+  esac
+  if [ -z "$what" ] && [ -z "$3" ]; then
+    case "$2" in
+      a19d880f-05fc-4d3b-a006-743f0f84911e|49f48daa-b10e-11dc-b99b-0019d1879648|52414944-*-11aa-aa11-00306543ecac|0xfd) what="a RAID array" ;;
+      e6d6d379-f507-44c2-a23c-238f2a3df928|0x8e) what="an LVM group" ;;
+      6a898cc3-1dd2-11b2-99a6-080020736631|516e7cba-6ecf-11d6-8ff8-00022d09712b|85d5e45d-237c-11e1-b4b3-e89a8f7fc3a7|0xbf) what="a ZFS pool" ;;
+    esac
+  fi
+  [ -z "$what" ] || refuse "$1 is marked as part of $what, and its other members cannot be determined"
+}
+
+# lsblk shows nothing both for an empty device and for one with two signatures. wipefs
+# lists them all; with --no-act it only reads.
+judge_unknown() {   # judge_unknown KNAME PARTTYPE
+  local found type names=""
+  found="$(wipefs --no-act --noheadings --output TYPE "/dev/$1" 2>/dev/null </dev/null)" ||
+    { refuse "$1 cannot be examined"; return; }
+  for type in $found; do
+    case "$type" in gpt|PMBR|dos) ;; *) names="$names $type" ;; esac
+  done
+  if [ -n "$names" ]; then refuse "$1 holds more than one thing or something unclear ($(readable "${names# }"))"; return; fi
+  case "$2" in      # always without contents: BIOS boot, Microsoft reserved, an MBR extended partition
+    21686148-6449-6e6f-744e-656564454649|e3c9e316-0b5c-4db8-817d-f92df00215ae|0x5|0xf|0x85) ;;
+    *) note "$1 is empty, or holds something that is not recognised" ;;
+  esac
 }
 
 # judge DISK: sets WHY (reasons to refuse, empty when it can be chosen), NOTES (what will
 # be lost beyond the partitions), VOLUME_GROUPS and ARRAYS (to be stopped first), and
 # PRINT, which holds everything that must not change between choosing and erasing.
 judge() {
-  local disk="$1" row kname type fs uuid used other serial
+  local disk="$1" row kname type fs uuid ptype used other serial wwn seq
   local rows
   WHY=""; NOTES=""; VOLUME_GROUPS=""; ARRAYS=""; MINE=" "; PRINT=""
   rows_of "/dev/$disk" || { refuse "lsblk cannot read it"; return; }
@@ -206,6 +276,7 @@ judge() {
     field "$row" KNAME; kname="$FIELD"
     field "$row" TYPE;  type="$FIELD"
     field "$row" UUID;  uuid="$FIELD"
+    field "$row" PARTTYPE; ptype="$FIELD"
     field "$row" MOUNTPOINTS
     case "$FIELD" in
       '') ;;
@@ -229,8 +300,12 @@ judge() {
 
     # A closed list: only what is known to stand alone passes without a question.
     field "$row" FSTYPE; fs="$FIELD"
+    judge_type "$kname" "$ptype" "$fs"
     case "$fs" in
-      ''|vfat|exfat|ntfs|ext2|ext3|ext4|xfs|f2fs|swap|swsuspend|iso9660|udf|squashfs|hfsplus|apfs) ;;
+      vfat|exfat|ntfs|ext2|ext3|ext4|xfs|f2fs|swap|swsuspend|iso9660|udf|squashfs|hfsplus) ;;
+      # A disk with partitions has no type of its own.
+      '') [ "$kname" = "$disk" ] && [ "${#rows[@]}" -gt 1 ] || judge_unknown "$kname" "$ptype" ;;
+      apfs) note "holds an APFS volume ($kname); on a Mac with a Fusion Drive its other half is on another disk" ;;
       crypto_LUKS|BitLocker) note "holds encrypted data ($kname), and what is inside cannot be seen" ;;
       linux_raid_member) judge_raid "$kname" "$uuid" ;;
       LVM2_member)       judge_lvm "$kname" ;;
@@ -239,15 +314,22 @@ judge() {
     esac
   done
 
+  seq="$(disk_seq "$disk")"
+  [ -n "$seq" ] || refuse "the kernel gives no number for it, so a swapped disk would not be noticed"
   serial="$(udev_serial "$disk")" || serial=""
-  if [ "${MATCH_BY_SERIAL:-0}" = 1 ]; then judge_serial "$disk" "$serial"; fi
-  PRINT="$(printf '%s\n' "${rows[@]}" "$serial" "$WHY" "$NOTES" "$VOLUME_GROUPS" "$ARRAYS")"
+  wwn="$(udev_wwn "$disk")" || wwn=""
+  if [ "${MATCH_BY_SERIAL:-0}" = 1 ]; then judge_serial "$disk" "$serial"; judge_lookup "$disk" "$serial" "$wwn"; fi
+  PRINT="$(printf '%s\n' "${rows[@]}" "$serial" "$wwn" "$seq" "$WHY" "$NOTES" "$VOLUME_GROUPS" "$ARRAYS")"
 }
 
 # The Ubuntu installer finds the disk by a pattern on this serial and takes the first
 # match without a word, so it must be plain text and belong to one disk only.
 judge_serial() {
   local row name other
+  case "$2" in
+    ''|*[!0]*) ;;
+    *) refuse "its serial is only zeros, so the installer could not tell it from another disk"; return ;;
+  esac
   case "$2" in
     '') refuse "it reports no serial, so the installer could not tell it from another disk"; return ;;
     *'*'*|*'?'*|*'['*) refuse "its serial holds a character the installer reads as a pattern"; return ;;
@@ -260,6 +342,44 @@ judge_serial() {
     other="$(udev_serial "$name")" || { refuse "the serial of $name cannot be read, so this one may not be unique"; continue; }
     [ "$other" = "$2" ] && refuse "$name reports the same serial"
   done
+}
+
+# The installer matches the disk by its serial, but the part that erases looks it up once
+# more, by its WWN and only then by its serial: the shortest name in /dev/disk/by-id that
+# contains it, whatever disk that is (curtin: v1_get_path_to_disk, lookup_disk). So the
+# same is done here, and it has to end at the chosen disk.
+judge_lookup() {    # judge_lookup DISK SERIAL WWN
+  local row name other value link best target
+  if [ -n "$3" ]; then
+    for row in "${ALL[@]}"; do
+      field "$row" TYPE; [ "$FIELD" = part ] && continue
+      field "$row" KNAME; name="$FIELD"
+      [ "$name" = "$1" ] && continue
+      other="$(udev_wwn "$name")" || { refuse "the WWN of $name cannot be read, so this one may not be unique"; continue; }
+      [ "$other" = "$3" ] && refuse "$name reports the same WWN ($3), and the installer could erase that one instead; unplug it"
+    done
+  fi
+  for value in "$3" "${2// /_}"; do
+    [ -n "$value" ] || continue
+    best=0
+    for link in "$SYS/dev/disk/by-id"/*; do
+      name="${link##*/}"
+      [ -L "$link" ] || continue
+      case "$name" in *"$value"*) ;; *) continue ;; esac
+      if [ "$best" = 0 ] || [ "${#name}" -lt "$best" ]; then best="${#name}"; fi
+    done
+    [ "$best" = 0 ] && continue
+    # All of the shortest: among equals the installer takes any.
+    for link in "$SYS/dev/disk/by-id"/*; do
+      name="${link##*/}"
+      [ -L "$link" ] && [ "${#name}" = "$best" ] || continue
+      case "$name" in *"$value"*) ;; *) continue ;; esac
+      target="$(readlink "$link")" || target=""
+      [ "${target##*/}" = "$1" ] || refuse "the installer would look it up as $name and find ${target##*/} instead"
+    done
+    return
+  done
+  refuse "it has no name in /dev/disk/by-id, so the installer could not find it again"
 }
 
 # ── the list ──────────────────────────────────────────────────────────────────
@@ -297,29 +417,50 @@ disk_scan() {
   done
 }
 
+# The names of the other listed disks that nobody could tell from this one.
+twins() {           # twins INDEX
+  local i key want same names=""
+  for i in "${!NAMES[@]}"; do
+    [ "$i" = "$1" ] && continue
+    same=1
+    for key in SIZE MODEL SERIAL; do
+      field "${HEADS[$1]}" "$key"; want="$FIELD"
+      field "${HEADS[$i]}" "$key"; [ "$FIELD" = "$want" ] || same=0
+    done
+    [ "$same" = 1 ] && names="$names ${NAMES[$i]}"
+  done
+  printf '%s' "${names# }"
+}
+
 disk_show() {       # disk_show INDEX
-  local row line kname size extra
+  local row line kname size extra port twin
   local i="$1"
   row="${HEADS[$i]}"
   field "$row" SIZE; size="$(human "$FIELD")"
   field "$row" MODEL; extra="${FIELD:-unknown model}"
   field "$row" SERIAL; extra="$extra, serial ${FIELD:-none}"
   field "$row" TRAN; extra="$extra, ${FIELD:-unknown bus}"
+  extra="$(readable "$extra")"
+  port="$(udev_value "${NAMES[$i]}" ID_PATH)" || port=""
   say ""
   say "  ${CYAN}${NAMES[$i]}${RESET}  $size  $extra"
+  [ -n "$port" ] && say "      ${DIM}plugged in at $port${RESET}"
   while IFS= read -r line; do
     case "$line" in KNAME=*) ;; *) continue ;; esac
     field "$line" KNAME; kname="$FIELD"
     field "$line" FSTYPE; extra="$FIELD"
     if [ "$kname" = "${NAMES[$i]}" ]; then
-      [ -n "$extra" ] && say "      the whole disk is $extra"
+      field "$line" LABEL
+      [ -n "$extra" ] && say "      the whole disk is $extra${FIELD:+ \"$(readable "$FIELD")\"}"
       continue
     fi
     field "$line" SIZE; size="$(human "${FIELD:-0}")"
-    field "$line" LABEL; [ -n "$FIELD" ] && extra="$extra \"$FIELD\""
+    field "$line" LABEL; [ -n "$FIELD" ] && extra="$extra \"$(readable "$FIELD")\""
     field "$line" MOUNTPOINTS; [ -n "$FIELD" ] && extra="$extra on ${FIELD//\\x0a/, }"
     say "      $kname  $size  ${extra:-no known filesystem}"
   done <<< "${PRINTS[$i]}"
+  twin="$(twins "$i")"
+  [ -n "$twin" ] && warn "looks exactly like $twin; unplug the one you want to keep, then start again"
   [ -n "${NOTED[$i]}" ] && warn "${NOTED[$i]}"
   [ -n "${WHYS[$i]}" ] && say "  ${RED}✖${RESET}  cannot be chosen: ${WHYS[$i]}"
   return 0
@@ -347,7 +488,7 @@ disk_choose() {
         [ "$rehearsal" = 1 ] || continue 2
         warn "a real run would stop here; the dry run goes on to show the commands"
       fi
-      DISK="$answer"; DISK_PRINT="${PRINTS[$i]}"; DISK_HEAD="${HEADS[$i]}"
+      DISK="$answer"; DISK_PRINT="${PRINTS[$i]}"; DISK_HEAD="${HEADS[$i]}"; DISK_SEQ="$(disk_seq "$answer")"
       return 0
     done
     say "  That is not one of the names above."
@@ -377,7 +518,7 @@ disk_confirm() {
 }
 
 # ── writing ───────────────────────────────────────────────────────────────────
-DISK=""; DISK_PRINT=""; DISK_HEAD=""; DISK_ARMED=0
+DISK=""; DISK_PRINT=""; DISK_HEAD=""; DISK_SEQ=""; DISK_ARMED=0
 DISK_GROUPS=""; DISK_ARRAYS=""      # what must be stopped on it first
 
 # nvme0n1 → nvme0n1p1, mmcblk0 → mmcblk0p1, sda → sda1
@@ -388,6 +529,8 @@ disk_part() { case "$DISK" in *[0-9]) printf '%s' "/dev/${DISK}p$1" ;; *) printf
 disk_owns() {
   local row type want
   rows_of "/dev/$DISK" || return 1
+  [ "$DRY_RUN" = 1 ] || [ -n "$DISK_SEQ" ] || return 1
+  [ "$(disk_seq "$DISK")" = "$DISK_SEQ" ] || return 1
   for want in KNAME SIZE SERIAL; do
     field "$DISK_HEAD" "$want"; type="$FIELD"
     field "${ROWS[0]}" "$want"; [ "$FIELD" = "$type" ] || return 1

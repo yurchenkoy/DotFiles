@@ -89,8 +89,9 @@ curl -fsSLO https://raw.githubusercontent.com/yurchenkoy/DotFiles/main/bootstrap
 
 **The disk.** `install` erases one disk. It never runs on macOS. It shows every disk with what is on
 it, takes the name only when it is typed in full, shows it again and wants `ERASE <name>`. Disks that
-are in use, hold the live system, or share a RAID array or volume group with another disk cannot be
-chosen. Still: unplug the disks you want to keep.
+are in use, hold the live system, hold a part of something that reaches over to another disk (RAID,
+LVM, btrfs, Windows Storage Spaces), or that the Ubuntu installer could take for another one cannot
+be chosen. Still: unplug the disks you want to keep.
 
 **Not run on real hardware yet.** The install parts are tested with stand-ins only (see Tests).
 Try them on a machine or a virtual machine that has nothing to lose first. A virtual disk needs a

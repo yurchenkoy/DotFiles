@@ -47,7 +47,7 @@ check_system() {
     [ ! -e "$FLAG" ] || die "the installer is not waiting any more. Start the machine again to answer anew."
     need openssl
   fi
-  need lsblk udevadm findmnt sed ssh-keygen
+  need lsblk udevadm findmnt wipefs readlink sed ssh-keygen
   ok "ready"
 }
 

@@ -27,7 +27,7 @@ new_install_case() {
 reset_machine() {
   MACHINE_N+=1
   STUB_STATE="$C/machine-$MACHINE_N/state"; ROOT_DIR="$C/machine-$MACHINE_N/system"; MNT="$ROOT_DIR/mnt"
-  mkdir -p "$ROOT_DIR"/{proc,run,mnt,usr/share/zoneinfo/Europe,sys/firmware/efi} "$STUB_STATE"/{udev,md,btrfs,seen}
+  mkdir -p "$ROOT_DIR"/{proc,run,mnt,usr/share/zoneinfo/Europe,sys/firmware/efi} "$STUB_STATE"/{udev,wwn,port,sig,md,btrfs,seen} "$ROOT_DIR/dev/disk/by-id"
   print -r -- $'Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority' > "$ROOT_DIR/proc/swaps"
   print -r -- $'processor\t: 0\nvendor_id\t: GenuineIntel' > "$ROOT_DIR/proc/cpuinfo"
   print 64 > "$ROOT_DIR/sys/firmware/efi/fw_platform_size"
@@ -37,17 +37,25 @@ reset_machine() {
 }
 
 # blk KNAME PARENTS TYPE SIZE [KEY=VALUE...]: add a device. PARENTS is a comma list.
-# Keys: RO TRAN MODEL SERIAL FSTYPE LABEL UUID MOUNTPOINTS; udev=ID_SERIAL.
+# Keys: RO TRAN MODEL SERIAL FSTYPE LABEL UUID MOUNTPOINTS PARTTYPE; udev=ID_SERIAL wwn=ID_WWN port=ID_PATH.
+# A disk also gets its number from the kernel, and its links in /dev/disk/by-id.
 blk() {
   local k="$1" p="$2" t="$3" s="$4" a; shift 4
   local -A v; v=(RO 0)
   for a; do v[${a%%=*}]="${a#*=}"; done
-  print -r -- "$k|$p|$t|$s|${v[RO]}|${v[TRAN]:-}|${v[MODEL]:-}|${v[SERIAL]:-}|${v[FSTYPE]:-}|${v[LABEL]:-}|${v[UUID]:-}|${v[MOUNTPOINTS]:-}" >> "$STUB_STATE/blk"
-  [[ -n "${v[udev]:-}" ]] && print -r -- "${v[udev]}" > "$STUB_STATE/udev/$k"
+  print -r -- "$k|$p|$t|$s|${v[RO]}|${v[TRAN]:-}|${v[MODEL]:-}|${v[SERIAL]:-}|${v[FSTYPE]:-}|${v[LABEL]:-}|${v[UUID]:-}|${v[MOUNTPOINTS]:-}|${v[PARTTYPE]:-}" >> "$STUB_STATE/blk"
+  for a in udev wwn port; do [[ -n "${v[$a]:-}" ]] && print -r -- "${v[$a]}" > "$STUB_STATE/$a/$k"; done
+  [[ "$t" == disk ]] || return 0
+  new_seq "$k"
+  [[ -n "${v[udev]:-}" ]] && ln -s "../../$k" "$ROOT_DIR/dev/disk/by-id/${${v[TRAN]:-scsi}/sata/ata}-${v[udev]}"
+  # Two disks with one WWN share the link: the later one has it.
+  [[ -n "${v[wwn]:-}" ]] && ln -sfn "../../$k" "$ROOT_DIR/dev/disk/by-id/wwn-${v[wwn]}"
   return 0
 }
+typeset -gi SEQ=0
+new_seq() { SEQ+=1; mkdir -p "$ROOT_DIR/sys/block/$1"; print $SEQ > "$ROOT_DIR/sys/block/$1/diskseq" }
 # set_blk KNAME COLUMN VALUE [FILE]: change one value of the table.
-typeset -gA BLK_COL; BLK_COL=(SIZE 4 RO 5 SERIAL 8 FSTYPE 9 LABEL 10 UUID 11 MOUNTPOINTS 12)
+typeset -gA BLK_COL; BLK_COL=(SIZE 4 RO 5 SERIAL 8 FSTYPE 9 LABEL 10 UUID 11 MOUNTPOINTS 12 PARTTYPE 13)
 set_blk() {
   local file="${4:-$STUB_STATE/blk}" line; local -a f out
   for line in ${(f)"$(<"$file")"}; do
@@ -119,7 +127,7 @@ assert_reason() {
 }
 
 # Commands that change something. A dry run and a refused disk must have called none.
-DISK_WRITERS='wipefs|sgdisk|partprobe|mkfs\.fat|mkfs\.ext4|mount|vgchange|mdadm --stop|pacstrap'
+DISK_WRITERS='wipefs --all|sgdisk|partprobe|mkfs\.fat|mkfs\.ext4|mount|vgchange|mdadm --stop|pacstrap'
 WRITERS="$DISK_WRITERS|umount|pacman|genfstab|arch-chroot|systemctl|loadkeys|openssl"
 assert_no_calls() {     # assert_no_calls PATTERN WHAT
   local hits; hits="$(grep -E "^($1)( |\$)" "$LOG")"
@@ -230,7 +238,7 @@ while (( $# )); do
     *) print -u2 "lsblk stub: unexpected: $1"; exit 64 ;; esac; shift
 done
 (( pairs )) || { print -u2 "lsblk stub: only -P is modelled"; exit 64; }
-names=(KNAME PKNAME TYPE SIZE RO TRAN MODEL SERIAL FSTYPE LABEL UUID MOUNTPOINTS)
+names=(KNAME PKNAME TYPE SIZE RO TRAN MODEL SERIAL FSTYPE LABEL UUID MOUNTPOINTS PARTTYPE)
 show() {        # show KNAME PARENT: one line, then what lies on it (or below it)
   local -a mine out; local c v k
   get "$1" || return
@@ -262,7 +270,9 @@ case "$1" in
     touch "$STUB_STATE/settled" ;;
   info) k="${3#--name=/dev/}"; get "$k" || exit 1
     print -r -- "DEVNAME=/dev/$k"; print -r -- "SUBSYSTEM=block"
-    [[ -e "$STUB_STATE/udev/$k" ]] && { print -r -- "ID_SERIAL=$(<"$STUB_STATE/udev/$k")"; print -r -- "ID_SERIAL_SHORT=short"; } ;;
+    [[ -e "$STUB_STATE/udev/$k" ]] && { print -r -- "ID_SERIAL=$(<"$STUB_STATE/udev/$k")"; print -r -- "ID_SERIAL_SHORT=short"; }
+    [[ -e "$STUB_STATE/wwn/$k" ]] && print -r -- "ID_WWN=$(<"$STUB_STATE/wwn/$k")"
+    [[ -e "$STUB_STATE/port/$k" ]] && print -r -- "ID_PATH=$(<"$STUB_STATE/port/$k")" ;;
   *) exit 64 ;;
 esac
 exit 0
@@ -298,6 +308,9 @@ EOS
 
   # The ones that write. They change the table the way the real ones change a disk.
   stub wipefs <<'EOS'
+if [[ "$1 $2 $3 $4" == "--no-act --noheadings --output TYPE" && $# == 5 ]]; then
+  k="${5#/dev/}"; get "$k" || exit 1; [[ ! -e "$STUB_STATE/sig/$k" ]] || cat "$STUB_STATE/sig/$k"; exit
+fi
 k="${2#/dev/}"; [[ "$1" == --all ]] && get "$k" || exit 1
 [[ "${f[3]}" == disk ]] && drop_kids "$k"
 put "$k" 9 ""; put "$k" 10 ""; put "$k" 11 ""
