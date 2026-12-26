@@ -74,6 +74,19 @@ grep -qx ripgrep "$STUB_STATE/installed" || fail "the other packages were not in
 grep -qx starship "$STUB_STATE/installed" && fail "test setup: starship should not be installable"
 assert_clean                                       # and the links are there all the same
 
+# ── the server is updating its lists by itself: wait for it ──
+CASE="$BASE-apt-busy"; new_case ubuntu
+mv "$BIN/apt-get" "$STUB_STATE/real-apt-get"
+print -r -- '#!/bin/sh
+[ -e "$STUB_STATE/lists-locked" ] || exec "$STUB_STATE/real-apt-get" "$@"
+echo "E: Could not get lock /var/lib/apt/lists/lock. It is held by process 9" >&2; exit 100' > "$BIN/apt-get"
+print -r -- '#!/bin/sh
+echo "sleep $1" >> "$STUB_LOG"; rm "$STUB_STATE/lists-locked"' > "$BIN/sleep"
+chmod +x "$BIN/apt-get" "$BIN/sleep"; touch "$STUB_STATE/lists-locked"
+run "$R/setup.sh" --yes
+assert_rc 0 "the package lists were locked at first"
+[[ "$(grep -c '^sudo apt-get update' "$LOG") $(grep -c '^sleep 15' "$LOG")" == "2 1" ]] || fail "apt-get update was not tried again once"
+
 # ── apt fails altogether ──
 CASE="$BASE-apt-fails"; new_case ubuntu
 touch "$STUB_STATE/fail/apt-get"

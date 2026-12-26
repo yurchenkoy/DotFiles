@@ -11,7 +11,8 @@ desktop() {
   quiet_stub tuigreet <<< "exit 64"; quiet_stub start-hyprland <<< "exit 64"
   mkdir -p "$FAKE"/etc/{greetd,modules-load.d,udev/rules.d,systemd/system} "$FAKE/dev/input" "$FAKE/sys/bus/pci/devices"
   print -r -- "$CONF_DEFAULT" > "$FAKE/etc/greetd/config.toml"
-  touch "$FAKE/dev/uinput" "$FAKE/dev/input/event0"; chmod 000 "$FAKE/dev/uinput" "$FAKE/dev/input/event0"
+  mkdir -p "$FAKE/dev/input/by-path"; KBD="$FAKE/dev/input/by-path/platform-i8042-event-kbd"
+  touch "$FAKE/dev/uinput" "$KBD"; chmod 000 "$FAKE/dev/uinput" "$KBD"
   pci 0000:00:1f.3 0x8086 0x040300        # a sound device
   print -r -- $'base\nlinux' > "$STUB_STATE/installed"
 }
@@ -59,7 +60,7 @@ assert_not_called '^sudo'
 assert_out_has "works after the next reboot"
 
 # ── access that works, however it was arranged, needs none of our files ──
-desktop; chmod 600 "$FAKE/dev/uinput" "$FAKE/dev/input/event0"
+desktop; chmod 600 "$FAKE/dev/uinput" "$KBD"
 system_setup
 assert_rc 0
 assert_out_has "your user can use the keyboard devices"

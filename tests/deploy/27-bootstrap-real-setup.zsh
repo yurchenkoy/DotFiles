@@ -67,6 +67,7 @@ boot --yes; assert_rc 0 "Arch"
 assert_clean; assert_file "$H/.local/state/dotfiles/profile" desktop
 before '^sudo pacman -S --needed' '^sudo systemctl enable greetd.service'
 grep -q 'tuigreet --time' "$FAKE/etc/greetd/config.toml" || fail "greetd was not given tuigreet"
+boot --dry-run; assert_out_lacks "sudo systemctl enable greetd, and"      # setup.sh leaves it to bootstrap.sh
 
 # ── a Mac: Homebrew, then the settings ──
 machine macos

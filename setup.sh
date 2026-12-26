@@ -78,6 +78,19 @@ read_list() {
 
 # ── 1. packages ───────────────────────────────────────────────────────────────
 as_root() { if (( EUID == 0 )); then "$@"; else sudo "$@"; fi; }
+# apt waits for the lock of an install when asked to, but never for the one of an update,
+# and a fresh server may be updating its lists by itself.
+apt_update() {
+  local try err
+  for try in {1..20}; do
+    { err="$(as_root apt-get update 2>&1 >&3)" && return 0; } 3>&1
+    [[ "$err" == *lists/lock* ]] || break
+    say "  waiting for the system's own update to finish ($try of 20)"
+    sleep 15
+  done
+  print -r -- "$err" >&2
+  return 1
+}
 
 # Ubuntu: what apt has.
 apt_packages() {
@@ -96,7 +109,7 @@ apt_packages() {
   if (( DRY_RUN )); then would "run: sudo apt-get update, then sudo apt-get install -y ${missing[*]}"; return; fi
 
   # The update comes first: without package lists apt has no candidate for anything.
-  as_root apt-get update || problem "apt-get update did not finish; going on with the package lists that are there"
+  apt_update || problem "apt-get update did not finish; going on with the package lists that are there"
   # One name apt does not know would make it refuse the whole list.
   for p in "${missing[@]}"; do
     candidate="$(LC_ALL=C apt-cache policy "$p" 2>/dev/null | sed -n 's/^ *Candidate: *//p')"
@@ -353,9 +366,12 @@ fi
 
 # ── 6. what is left ───────────────────────────────────────────────────────────
 if [[ "$OS" == linux ]]; then
-  [[ "${${SHELL:-}:t}" == zsh ]] || TODO+=("make zsh the login shell: chsh -s \"\$(command -v zsh)\"")
-  if [[ "$PROFILE" == desktop ]]; then TODO+=(
+  # bootstrap.sh does these two itself, right after this script.
+  [[ "${${SHELL:-}:t}" == zsh || -n "${DOTFILES_BOOTSTRAP:-}" ]] || TODO+=("make zsh the login shell: chsh -s \"\$(command -v zsh)\"")
+  [[ "$PROFILE" == desktop && -z "${DOTFILES_BOOTSTRAP:-}" ]] && TODO+=(
     "greetd: sudo systemctl enable greetd, and the tuigreet command in /etc/greetd/config.toml (README → tuigreet theme)"
+  )
+  if [[ "$PROFILE" == desktop ]]; then TODO+=(
     "Proton Pass: enable its SSH agent and unlock the vault (commit signing)"
     "gh auth login (answer Yes to \"Authenticate Git with your GitHub credentials?\")"
     "optional: a wallpaper at ~/Pictures/Wallpapers/tokyonight.jpg (otherwise a solid colour)"

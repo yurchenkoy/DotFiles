@@ -133,7 +133,8 @@ step "keyboard access for xremap"
 xremap_access() {
   local f
   local -a readable rules modules
-  for f in "$ROOT"/dev/input/event*(N); do [[ -r "$f" ]] && readable+=("$f"); done
+  # Keyboards by name: a game controller is open to everyone who is logged in.
+  for f in "$ROOT"/dev/input/by-{path,id}/*-event-kbd(N); do [[ -r "$f" ]] && readable+=("$f"); done
   if [[ -w "$ROOT/dev/uinput" ]] && (( ${#readable} )); then ok "your user can use the keyboard devices"; return 0; fi
 
   modules=( "$ROOT"/etc/modules-load.d/*.conf(N) )

@@ -52,6 +52,10 @@ mv "$STUB_STATE/exit-setup.sh" "$C/unused/"; print 1 > "$STUB_STATE/exit-macos-d
 boot
 assert_rc 1 "macos-defaults had a problem"
 assert_out_has "Mac settings: not complete"
+print 3 > "$STUB_STATE/exit-macos-defaults"
+boot
+assert_rc 0 "the settings were declined"
+assert_out_has "left as it is"
 
 new_machine macos
 touch "$STUB_STATE/brew-fails"

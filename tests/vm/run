@@ -104,5 +104,7 @@ inside 'test ! -e ~/.config/hypr && test ! -e ~/.config/waybar' || fail "desktop
 inside 'test "$(getent passwd "$(id -un)" | cut -d: -f7)" = "$(command -v zsh)"' || fail "zsh is not the login shell"
 out="$(inside 'TERM=xterm-256color zsh -ic "for c in nvim starship eza fd fzf rg zoxide gh rex node; do whence \$c >/dev/null || echo missing: \$c; done" 2>&1')" || fail "an interactive zsh does not start: $out"
 [ -z "$out" ] || fail "an interactive zsh complains: $out"
+out="$(inside 'TERM=xterm-ghostty zsh -ic "print -r -- \$TERM \$HISTFILE" 2>/dev/null')"
+case "$out" in *"xterm-256color /"*.zsh_history*) ;; *) fail "a login from an unknown terminal: $out" ;; esac
 inside '~/.local/bin/nvim --headless "+lua if vim.fn.has(\"nvim-0.12\") == 0 then vim.cmd(\"cquit\") end" +qa' || fail "Neovim is older than 0.12 or does not start with the config"
 inside 'systemctl --user is-enabled rex.socket && loginctl show-user "$(id -un)" -p Linger | grep -q yes' || fail "the Rex server does not start at boot"

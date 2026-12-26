@@ -1,5 +1,4 @@
 # bootstrap.sh on a fresh Ubuntu server: apt, clone, setup.sh, login shell; no desktop part.
-# Also the installer's file with the password hash.
 source "$TESTS/lib-bootstrap.zsh"
 new_machine ubuntu
 
@@ -39,25 +38,27 @@ boot DOTFILES_PROFILE=laptop
 assert_rc 2 "an invalid profile"
 assert_not_called '^setup.sh'
 
-# ── the installer's copy of the answers: removed only on a yes ──
+# The server updates its lists by itself: wait for the lock. Any other failure does not wait.
 new_machine ubuntu
-log="$FAKE/var/log/installer/autoinstall-user-data"; mkdir -p "${log:h}"; print -r -- "hash" > "$log"
-boot --dry-run
-assert_rc 0; assert_real "$log"; assert_out_has "would offer to remove"
-boot                                                    # no input at all is a no
-assert_rc 0; assert_real "$log"; assert_out_has "kept"
-print -r -- n > "$C/no"; boot --stdin "$C/no"
-assert_rc 0; assert_real "$log"
-print -r -- y > "$C/yes"; boot --stdin "$C/yes"
-assert_rc 0; assert_absent "$log"
-assert_called "^sudo rm $log\$"
+mv "$BIN/apt-get" "$STUB_STATE/real-apt-get"
+quiet_stub sleep <<< 'echo "sleep $1" >> "$STUB_LOG"; rm "$STUB_STATE/lists-locked"'
+quiet_stub apt-get <<'STUB'
+[ -e "$STUB_STATE/lists-locked" ] || exec "$STUB_STATE/real-apt-get" "$@"
+echo "E: Could not get lock /var/lib/apt/lists/lock. It is held by process 9" >&2; exit 100
+STUB
+touch "$STUB_STATE/lists-locked"
+boot
+assert_rc 0 "the package lists were locked at first"
+assert_order "sudo apt-get update" "sleep 15" "sudo apt-get update" "sudo apt-get*install*"
 
 # A failed apt-get stops the run.
 new_machine ubuntu
+quiet_stub sleep <<< 'echo "sleep $1" >> "$STUB_LOG"'
 quiet_stub apt-get <<'STUB'
 exit 100
 STUB
 boot
 assert_rc 1 "apt-get fails"
 assert_out_has "apt-get did not finish"
+assert_not_called '^sleep'
 assert_not_called '^git'

@@ -275,6 +275,20 @@ base_arch() {
   [ "$DRY_RUN" = 1 ] || ok "installed: $missing"
 }
 
+# apt waits for the lock of an install when asked to, but never for the one of an update.
+apt_update() {
+  local try err
+  if [ "$DRY_RUN" = 1 ]; then would "run: sudo apt-get update"; return 0; fi
+  for try in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    { err="$(sudo apt-get update 2>&1 >&3)" && return 0; } 3>&1
+    case "$err" in *lists/lock*) ;; *) break ;; esac
+    say "  waiting for the system's own update to finish ($try of 20)"
+    sleep 15
+  done
+  printf '%s\n' "$err" >&2
+  return 1
+}
+
 base_ubuntu() {
   local p missing=""
   for p in git zsh curl ca-certificates; do
@@ -283,7 +297,7 @@ base_ubuntu() {
   if [ -z "$missing" ]; then ok "git, zsh, curl and ca-certificates"; return 0; fi
   # A fresh server may be busy with its automatic updates: wait for them, do not fail.
   # shellcheck disable=SC2086
-  act sudo apt-get -o DPkg::Lock::Timeout=300 update &&
+  apt_update &&
     act sudo apt-get -o DPkg::Lock::Timeout=300 install -y $missing ||
     stop 1 "apt-get did not finish." "Fix what it says, then run this again."
   [ "$DRY_RUN" = 1 ] || ok "installed:$missing"
@@ -386,7 +400,7 @@ run_setup() {
     if ! is_checkout "$DIR" || ! have zsh; then would "run: ${cmd[*]}"; return 0; fi
     cmd=("${cmd[@]}" --dry-run)
   fi
-  "${cmd[@]}"; rc=$?
+  DOTFILES_BOOTSTRAP=1 "${cmd[@]}"; rc=$?
   case "$rc" in
     0) ;;
     # Something in it did not work, but it did all it could. One package that does not
@@ -400,7 +414,7 @@ run_setup() {
 
 # run_part <script> <what for> [option...]: a script of the checkout that follows setup.sh.
 run_part() {
-  local part="$DIR/scripts/$1" what="$2"; shift 2
+  local part="$DIR/scripts/$1" what="$2" rc; shift 2
   step "$what"
   if [ ! -f "$part" ]; then
     if [ "$DRY_RUN" = 1 ] && ! is_checkout "$DIR"; then would "run: $part"; return 0; fi
@@ -408,7 +422,12 @@ run_part() {
     return 0
   fi
   [ "$DRY_RUN" = 0 ] || set -- "$@" --dry-run
-  "$part" "$@" || problem "$what: not complete (see above). Run this again, or only $part"
+  "$part" "$@"; rc=$?
+  case "$rc" in
+    0) ;;
+    3) say "  left as it is, as you asked. Later: $part" ;;
+    *) problem "$what: not complete (see above). Run this again, or only $part" ;;
+  esac
 }
 
 login_shell() {
@@ -431,22 +450,6 @@ login_shell() {
   else problem "the login shell could not be changed: sudo chsh -s $shell $user"; fi
 }
 
-# The Ubuntu installer keeps a copy of its answers, with the hash of the password.
-installer_log() {
-  local dir="$ROOT/var/log/installer" file
-  file="$dir/autoinstall-user-data"
-  if [ ! -e "$file" ]; then
-    # Not there, or in a directory this user may not look into?
-    { [ -d "$dir" ] && [ ! -x "$dir" ] && sudo test -e "$file"; } || return 0
-  fi
-  step "the installer's copy of your answers"
-  if [ "$DRY_RUN" = 1 ]; then would "offer to remove $file"; return 0; fi
-  say "  $file holds the hash of your password; nothing needs it any more."
-  if ask "Remove it?"; then
-    if sudo rm "$file"; then ok "removed"; else problem "could not remove $file"; fi
-  else say "  kept. To remove it later: sudo rm $file"; fi
-}
-
 list_manual() {
   local t
   case "$SYSTEM:$KIND" in
@@ -458,6 +461,7 @@ list_manual() {
       todo "login items and the default browser (System Settings > General, Desktop & Dock)"
       todo "log out and in once, so that every changed setting applies" ;;
     arch:desktop)
+      todo "Rex, if you use it here: https://www.superlogical.com/rex"
       todo "reboot: the login screen, the graphics driver and the keyboard remapping start with the system" ;;
     *) todo "log out and in once, so that zsh is your shell" ;;
   esac
@@ -491,7 +495,6 @@ cmd_run() {
     macos:*) if [ "$YES" = 1 ]; then run_part macos-defaults "Mac settings" --yes; else run_part macos-defaults "Mac settings"; fi ;;
   esac
   [ "$SYSTEM" = macos ] || login_shell
-  [ "$SYSTEM" != ubuntu ] || installer_log
   list_manual
 
   say ""
