@@ -1,9 +1,9 @@
 # DotFiles
 
-Cross-platform dotfiles (macOS + Arch Linux). Live config paths are **symlinks into this repo**,
-so there is one copy of every file and a repo edit is live immediately. One command,
-`./setup.sh`, takes a machine to the state the repo describes: a new one, or one that already
-has an older version of this setup.
+Cross-platform dotfiles (macOS, Arch Linux, Ubuntu server). Live config paths are **symlinks into
+this repo**, so there is one copy of every file and a repo edit is live immediately. One script,
+`bootstrap.sh`, takes a machine from nothing to the state the repo describes; on a machine that has
+the repo, `./setup.sh` brings it up to date.
 
 ## Layout
 
@@ -12,13 +12,18 @@ configs/<tool>/          one folder per tool, both OSes together
   zsh/                   zshrc (entry) · common.zsh · os-linux.zsh · os-macos.zsh
   ghostty/               config (shared, entry) · config-linux · config-macos
   hypr/ waybar/ nvim/ …  the rest: one folder, one or more files
-packages/                arch.txt · aur.txt · Brewfile · zsh-plugins.txt (pinned commits)
+packages/                arch.txt · arch-nvidia.txt · aur.txt · Brewfile · ubuntu.txt ·
+                         releases.txt (pinned downloads) · zsh-plugins.txt (pinned commits)
 scripts/                 dotfiles-distribute · dotfiles-collect · theme-apply · wallpaper-init,
+                         system-setup (Arch) · macos-defaults,
                          and the desktop tools (fz-* menus, clip-menu, screenrec, …)
 scripts/lib/config-map.zsh   the manifest: what gets deployed where
-setup.sh                 the entry point
+bootstrap.sh             a new machine: start here
+install/                 the operating system install behind `bootstrap.sh install` and `seed`
+setup.sh                 packages, links, plugins and themes on a machine that has the repo
 tests/                   tests/run: deploy and script tests (fake $HOME, stubs)
 tests/ux/                tests/ux/run: the Hyprland config in a nested compositor
+tests/vm/                tests/vm/run: bootstrap.sh in a throwaway Ubuntu machine
 docs/desktop-notes.md    why the Linux desktop is configured the way it is
 ```
 
@@ -28,52 +33,65 @@ right one.
 
 ## Managed configs
 
-| Tool | OS | Live path |
+| Tool | Where | Live path |
 |---|---|---|
-| zsh | both | `~/.zshrc` only. It reads its fragments from the repo, next to itself |
-| starship / fsh / nvim / rex | both | `~/.config/...` |
-| git | both | `~/.config/git/config` (shared); `~/.gitconfig` is per-machine, untracked — gh writes there |
-| ghostty | both | mac: `~/Library/Application Support/com.mitchellh.ghostty/`, linux: `~/.config/ghostty/` (`config` + `config-os`) |
-| clangd | both | mac: `~/Library/Preferences/clangd/`, linux: `~/.config/clangd/` |
+| zsh | everywhere | `~/.zshrc` only. It reads its fragments from the repo, next to itself |
+| starship / fsh / nvim / rex | everywhere | `~/.config/...` |
+| git | everywhere | `~/.config/git/config` (shared); `~/.gitconfig` is per-machine, untracked — gh writes there |
+| ghostty | desktops | mac: `~/Library/Application Support/com.mitchellh.ghostty/`, linux: `~/.config/ghostty/` (`config` + `config-os`) |
+| clangd | desktops | mac: `~/Library/Preferences/clangd/`, linux: `~/.config/clangd/` |
 | karabiner / aerospace | macOS | `~/.config/...` |
-| alfred | macOS | not linked: Alfred's preferences folder is `configs/alfred` (see Setup — a Mac) |
-| xremap / hypr / waybar / mako / fuzzel / wlogout / theme | Linux | `~/.config/...` (desktop, see below) |
-| `dotfiles-distribute`, `dotfiles-collect`, `deploy-datahub` | both | `~/.local/bin/` |
-| `theme-apply`, `wallpaper-init` | Linux | `~/.local/bin/` |
-| `fz-audio`, `fz-bluetooth`, `fz-wifi`, `fz-emoji`, `fz-keys`, `fz-pass`, `fz-vpn`, `clip-menu`, `ocr-region`, `screenrec`, `lock-suspend` | Linux | `~/.local/bin/` |
+| alfred | macOS | not linked: Alfred's preferences folder is `configs/alfred` (see After the script) |
+| xremap / hypr / waybar / mako / fuzzel / wlogout / theme | Linux desktop | `~/.config/...` (desktop, see below) |
+| `dotfiles-distribute`, `dotfiles-collect`, `deploy-datahub` | everywhere | `~/.local/bin/` |
+| `theme-apply`, `wallpaper-init` | Linux desktop | `~/.local/bin/` |
+| `fz-audio`, `fz-bluetooth`, `fz-wifi`, `fz-emoji`, `fz-keys`, `fz-pass`, `fz-vpn`, `clip-menu`, `ocr-region`, `screenrec`, `lock-suspend` | Linux desktop | `~/.local/bin/` |
 
 Every live path is a symlink into this repo, except records marked `copy` in the manifest
 (none today). The full list is `DOTFILES_RECORDS` in `scripts/lib/config-map.zsh`: that file is the
 source of truth, this table is a summary.
 
-## Setup — a fresh Arch Linux machine
-Needs `git`, `zsh` and `sudo`, plus `paru` for the AUR packages
-(`sudo pacman -S --needed git zsh base-devel`, then build paru from the AUR).
+## Setup — a new machine
+One script to remember, `bootstrap.sh`. On a system that runs, paste this and answer what it asks:
 
-1. `git clone https://github.com/yurchenkoy/DotFiles ~/Documents/DotFiles && cd ~/Documents/DotFiles`
-   (any location works: the scripts find the repo from their own path).
-2. `./setup.sh`
+```
+curl -fsSLO https://raw.githubusercontent.com/yurchenkoy/DotFiles/main/bootstrap.sh && bash bootstrap.sh
+```
 
-   It installs the packages in `packages/arch.txt` (`sudo pacman -S --needed`) and
-   `packages/aur.txt` (`paru -S --needed`), shows the link plan and asks before applying it,
-   checks out the pinned zsh plugins, runs `theme-apply` and applies the fsh theme. Then it
-   prints what it cannot do.
-3. Do the printed steps: enable greetd (see tuigreet below), make zsh the login shell, Proton
-   Pass (see Commit signing), `gh auth login` — answer **Yes** to "Authenticate Git with your
-   GitHub credentials?".
-4. Log in to Hyprland.
+It installs what `setup.sh` needs, clones the repo to `~/Documents/DotFiles` (`--dir` for another
+place), runs `setup.sh` and then the parts that are not about the home directory. It looks first at
+every step, so running it again is safe: it continues where something was missing.
+`--dry-run` shows everything and changes nothing. A checkout that `~/.zshrc` already points into is
+used as it is, never pulled, reset or replaced by a second one.
 
-`theme-apply` is **required, not cosmetic**: it generates the colour fragments every desktop
-config pulls in. Without `~/.config/hypr/colors.lua` Hyprland does not start at all
-(`require("colors")` is a hard error), which is why `setup.sh` runs it.
+`bash bootstrap.sh --help` has the whole way from a bare machine, step by step, for each system:
 
-## Setup — a Mac
-1. Install Homebrew.
-2. `git clone https://github.com/yurchenkoy/DotFiles ~/Documents/DotFiles && cd ~/Documents/DotFiles`
-3. `./setup.sh` — runs `brew bundle` on `packages/Brewfile`, deploys the links, applies the fsh
-   theme.
-4. Do the printed steps: the one-time `chmod go-w` on Homebrew's share directories, Proton Pass,
-   `gh auth login` (answer **Yes** to the Git credentials question), and Alfred (below).
+- **Mac** — macOS is erased and set up by hand (System Settings → General → Transfer or Reset);
+  Apple has no command for it. The script takes over at the first login: Homebrew, the repo,
+  `setup.sh`, then `scripts/macos-defaults` (Dock, Finder, typing and window settings; it shows
+  what differs and asks once). Some things only a person may allow, such as Accessibility; the
+  script lists them at the end.
+- **Arch Linux** — from the live ISO, `bash bootstrap.sh install` installs the system on one disk
+  (GPT, systemd-boot, ext4, no encryption, UEFI only). After the reboot, `bootstrap.sh` again:
+  packages, paru and the AUR, the repo, `setup.sh`, then `scripts/system-setup` (services, the
+  tuigreet login screen, keyboard access for xremap, the Nvidia driver).
+- **Ubuntu server** (26.04) — `bash bootstrap.sh seed /Volumes/CIDATA` fills a second small USB
+  stick; Ubuntu's own installer then waits for `bootstrap.sh install`, which asks the questions.
+  Only the chosen disk is used; other disks stay as they are. After the reboot, `bootstrap.sh`
+  again: a server gets the shell, git, Neovim, the command-line tools and Rex, and no desktop.
+
+**The disk.** `install` erases one disk. It never runs on macOS. It shows every disk with what is on
+it, takes the name only when it is typed in full, shows it again and wants `ERASE <name>`. Disks that
+are in use, hold the live system, or share a RAID array or volume group with another disk cannot be
+chosen. Still: unplug the disks you want to keep.
+
+**Not run on real hardware yet.** The install parts are tested with stand-ins only (see Tests).
+Try them on a machine or a virtual machine that has nothing to lose first.
+
+### After the script
+It prints what is left. On Arch: Proton Pass (see Commit signing), `gh auth login` — answer **Yes**
+to "Authenticate Git with your GitHub credentials?" — and a reboot into Hyprland. On a Mac also Rex
+(no Homebrew cask), Karabiner's permissions, and Alfred:
 
 **Alfred.** Alfred reads its settings straight from the repo: in Alfred, Settings → Advanced →
 Set preferences folder → `configs/alfred` in this clone. Tracked are the preferences, the themes
@@ -89,21 +107,40 @@ longer has are repointed or removed, and anything real that is in the way is mov
 backup directory. `./setup.sh --dry-run` shows the plan first.
 
 ## setup.sh
+The part of `bootstrap.sh` that needs no more than a clone; also what to run after a pull.
 ```
 ./setup.sh                 packages → links → zsh plugins → theme → fsh theme → what is left
 ./setup.sh --dry-run       show what every step would do; change nothing
 ./setup.sh --check         only report link drift; exit 1 if there is any
 ./setup.sh --no-packages   skip the package step
 ./setup.sh --yes           do not ask before applying the link plan
+./setup.sh --profile P     desktop or server; remembered, so once is enough
 ```
 Re-running is safe: every step looks first and does only what is missing. (pacman and paru
 still ask their own questions when they have something to install.)
 
-**zsh plugins.** On Arch, `zsh-autosuggestions` and `zsh-completions` are packages. `fzf-tab` and
-`fast-syntax-highlighting` exist only in the AUR as unpinned `-git` builds, so `setup.sh` checks
-them out at the commits listed in `packages/zsh-plugins.txt`, under
-`~/.local/share/zsh/plugins/`. To update one, change its commit there and re-run `./setup.sh`.
-On macOS all four are Homebrew formulae.
+**Profiles.** A Linux machine is a `desktop` or a `server`; a Mac is always a desktop. A machine
+that was never told is a desktop on Arch, or when it already has the Hyprland config, and else a
+server. The choice is kept in `~/.local/state/dotfiles/profile`. Changing a desktop to a server
+removes the desktop's links (the plan shows them and asks); the installed packages stay.
+
+**Packages.** Arch: `packages/arch.txt` (pacman) and `packages/aur.txt` (paru). Mac:
+`packages/Brewfile`. Ubuntu: `packages/ubuntu.txt` (apt), and `packages/releases.txt` for the two
+programs Ubuntu has too old or broken, Neovim and `gh`: a fixed version from the maker's release
+page, checked against the SHA-256 in that file and unpacked under
+`~/.local/share/dotfiles/releases/`. They do not update by themselves: change the version and the
+checksums there and re-run `./setup.sh`. On a server, Rex comes from its own apt repository and
+runs at boot as your user, reached over SSH; nothing else is opened to the network.
+
+**theme-apply** is **required, not cosmetic**, on the Linux desktop: it generates the colour
+fragments every desktop config pulls in. Without `~/.config/hypr/colors.lua` Hyprland does not start
+at all (`require("colors")` is a hard error), which is why `setup.sh` runs it.
+
+**zsh plugins.** On Arch, `zsh-autosuggestions` and `zsh-completions` are packages; Ubuntu has only
+the first, and a server does without the second. `fzf-tab` and `fast-syntax-highlighting` exist only
+in the AUR as unpinned `-git` builds, so on Linux `setup.sh` checks them out at the commits listed in
+`packages/zsh-plugins.txt`, under `~/.local/share/zsh/plugins/`. To update one, change its commit
+there and re-run `./setup.sh`. On macOS all four are Homebrew formulae.
 
 ## Commit signing
 Commits and tags are always signed with an SSH key held in a Proton Pass vault. The public key
@@ -113,6 +150,10 @@ Per machine: install Proton Pass, enable its SSH agent, keep the vault unlocked.
 Signing is fail-closed: if the agent is unreachable or the vault is locked, the commit fails
 (e.g. `Couldn't get agent socket?`) instead of going out unsigned. Unlock Proton Pass; this
 recurs after reboots.
+
+A server has no Proton Pass. Bring the agent along from the machine you sit at, with `ssh -A` or, in
+Rex, `rex forward ssh-agent`; or switch signing off for that server only:
+`git config --global commit.gpgsign false` (it goes to the untracked `~/.gitconfig`).
 
 The key is on GitHub as a **Signing** key (once per account, not per machine), which is what
 makes commits show as Verified.
@@ -209,7 +250,8 @@ are not listed.
 
 ### tuigreet theme (privileged)
 
-The login greeting is themed via greetd's config. Edit `/etc/greetd/config.toml` and add a
+The login greeting is themed via greetd's config. `scripts/system-setup` writes the line below when the file
+still has Arch's default command, and leaves any other alone. By hand: edit `/etc/greetd/config.toml` and add a
 TokyoNight `--theme` string + greeting to the existing greeter `command`. IMPORTANT: keep the
 existing `--cmd start-hyprland` (the session wrapper) and `--asterisks` flags — only ADD the
 `--greeting`/`--theme` options:
@@ -237,7 +279,7 @@ dotfiles-collect                 # only `copy`-mode records (none today) + the B
 ```
 
 What a run guarantees:
-- every record for this OS is deployed;
+- every record for this OS and profile is deployed;
 - **no stale links**: a symlink into this repo that no record claims is removed, whether it
   comes from a record you deleted or renamed or from an older layout of the repo. Only
   symlinks are ever deleted;
@@ -262,30 +304,36 @@ them — which, with directory symlinks, means inside this repo. They are listed
 1. Put it in `configs/<tool>/`. If it differs by OS, add both variants with `-linux` / `-macos`
    suffixes.
 2. Add a record to `DOTFILES_RECORDS` in `scripts/lib/config-map.zsh`, in the form
-   `os|mode|source|target`: `os` is `all`, `linux` or `macos`; `mode` is `link` (or `copy`);
+   `os|mode|source|target`: `os` is `all`, `macos`, `linux-desktop` (Linux with the
+   desktop profile) or `linux` (servers too); `mode` is `link` (or `copy`);
    `source` is the path in the repo, a file or a whole directory; `target` is the live path.
    ```
    "all|link|configs/foo/foo.toml|$HOME/.config/foo/foo.toml"
-   "linux|link|configs/bar/config-linux|$HOME/.config/bar/config"
+   "linux-desktop|link|configs/bar/config-linux|$HOME/.config/bar/config"
    ```
 3. `dotfiles-distribute`.
 
 Renaming or removing a config is the same edit in reverse; the next run removes the old link.
-A new package goes into `packages/arch.txt`, `packages/aur.txt` or `packages/Brewfile`.
+A new package goes into `packages/arch.txt`, `packages/aur.txt`, `packages/Brewfile` or `packages/ubuntu.txt`.
 
 ## Tests
-Two suites. Neither touches the real home, clipboard, network or the desktop you are sitting at.
+Three suites. None touches the real home, clipboard or the desktop you are sitting at, and only the
+last uses the network.
 
 ```
 tests/run                  # deploy + script tests, a few seconds, runs anywhere
 tests/run migrate check    # only the cases whose name contains one of the words
 tests/ux/run               # the Hyprland config in a nested compositor, about 3 min
 tests/ux/run 04-groups     # only these scenarios; --list names them, --binds prints the bind table
+tests/vm/run ubuntu        # bootstrap.sh in a real Ubuntu machine that is thrown away; needs Lima, about 10 min
 ```
 
 **`tests/run`** needs no desktop. `tests/deploy` runs `setup.sh` and the `dotfiles-*` scripts
 against fake `$HOME` directories and a copy of the repo, with `pacman`, `paru`, `sudo` and `brew`
-replaced by stubs and no network. `tests/tools` runs the desktop-tool scripts with every desktop
+replaced by stubs and no network. The cases with `bootstrap` in their name do the same for
+`bootstrap.sh`, `system-setup`, `macos-defaults` and the operating system installs: disks, installers
+and settings are all stand-ins, so they show that the right commands are given for the right disk, not
+that a machine boots. `tests/tools` runs the desktop-tool scripts with every desktop
 program stubbed (fuzzel, the clipboard, notifications, the recorder, the Proton CLIs with fake
 data), and checks among other things that `fz-pass` leaves a secret nowhere but the clipboard, and
 that Sleep never suspends an unlocked session. `tests/waybar` does the same for the bar's click
