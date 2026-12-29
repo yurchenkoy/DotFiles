@@ -157,6 +157,19 @@ local function desk_files(ctx, script, arg)
   end
   return r.ok and r.output or ""
 end
+-- A queued session.select looks only on this Mac's own server (Rex 1.0.2), so for a session on
+-- another host that host's server passes it to this app. The app has another ID there, which
+-- attaching to the session it already shows returns. The app must have Remote Control on.
+local function select_there(ctx, args)
+  local host = rex.server(ctx.server)
+  local me, err = host.call("session.attach", { session_id = ctx.session_id })
+  if me then
+    me, err = host.call("client.perform", { client_id = me.client_id, action = "session.select", args = args, timeout_ms = 5000 })
+  end
+  if not me then
+    error("the app did not switch (Rex settings, Remote Control on?): " .. tostring(err), 0)
+  end
+end
 rex.action({
   name = "plan_desk",
   title = "Plan Desk: Desk ↔ Claude",
@@ -190,17 +203,23 @@ rex.action({
     if err then
       error(err, 0)
     end
-    if there and ctx.server then
-      desk_files(ctx, 'printf "%s\\n" "$1" > desk.jumped', goal)
-    elseif there then
+    local info = rex.session.describe_block({ session_id = block.session_id, block_id = goal })
+    local to = { session_id = block.session_id, window_id = info and info.block and info.block.window_id }
+    if ctx.server then
+      select_there(ctx, to)
+      if there then
+        desk_files(ctx, 'printf "%s\\n" "$1" > desk.jumped', goal)
+      end
+      return goal
+    end
+    if there then
       local mark = io.open(dir .. "/desk.jumped", "w")
       if mark then
         mark:write(goal, "\n")
         mark:close()
       end
     end
-    local info = rex.session.describe_block({ session_id = block.session_id, block_id = goal })
-    rex.client.queue("session.select", { session_id = block.session_id, window_id = info and info.block and info.block.window_id })
+    rex.client.queue("session.select", to)
     return goal
   end,
 })
