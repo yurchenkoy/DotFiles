@@ -1,7 +1,8 @@
 #!/usr/bin/env zsh
 # dotfiles-distribute — make the live paths match the manifest (scripts/lib/config-map.zsh).
 #
-# After a run, every record for this OS is deployed and nothing else points into the repo:
+# After a run, every record for this OS and profile (desktop or server, see df_profile in the
+# manifest) is deployed and nothing else points into the repo:
 #   • link records  the live path is a symlink into the repo.
 #   • copy records  the live path is a copy of the repo's (apps that would clobber a link).
 #   • stale links   symlinks into the repo that no record claims are removed. They are
@@ -12,6 +13,7 @@
 # Only symlinks are ever deleted. A real file or directory in the way of a record is
 # moved to the backup directory, never removed:
 #   state    ${XDG_STATE_HOME:-~/.local/state}/dotfiles/deployed
+#   profile  ${XDG_STATE_HOME:-~/.local/state}/dotfiles/profile
 #   backups  ${XDG_STATE_HOME:-~/.local/state}/dotfiles/backup/<timestamp>/<path under ~>
 #
 # The repo is wherever this script really lives, so it works through the ~/.local/bin
@@ -22,7 +24,7 @@
 #   --yes       apply without asking
 #   --dry-run   show the plan and change nothing
 #   --check     report drift only; exit 1 if a run would change anything, else 0
-# Exit: 0 ok · 1 drift (--check) or a failed step · 2 bad usage or manifest · 3 cancelled
+# Exit: 0 ok · 1 drift (--check) or a failed step · 2 bad usage, profile or manifest · 3 cancelled
 set -euo pipefail
 
 REPO_DIR="${0:A:h:h}"
@@ -41,6 +43,8 @@ done
 (( CHECK && DRY_RUN )) && { print -u2 -r -- "  ✖  --check and --dry-run are separate modes; pick one"; exit 2; }
 
 OS="$(df_os)" || exit 2
+PROFILE="$(df_profile "$OS")" || exit 2
+PROFILE_FILE="$(df_profile_file)"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
 STATE_FILE="$STATE_DIR/deployed"
 BACKUP_DIR="$STATE_DIR/backup/$(date +%Y-%m-%dT%H-%M-%S)"
@@ -50,13 +54,13 @@ say()  { print -r -- "$@"; }
 tilde() { [[ "$1" == "$HOME"/* ]] && print -r -- "~/${1#$HOME/}" || print -r -- "$1"; }
 
 say ""
-say "${CYAN}═══ dotfiles-distribute ($OS) ════════════════${RESET}"
+say "${CYAN}═══ dotfiles-distribute ($OS, $PROFILE) ════════════════${RESET}"
 say "  ${DIM}repo: $REPO_DIR${RESET}"
 (( DRY_RUN )) && say "  ${YELLOW}DRY RUN${RESET} ${DIM}nothing will be changed${RESET}"
 (( CHECK ))   && say "  ${YELLOW}CHECK${RESET} ${DIM}nothing will be changed${RESET}"
 
 # ── manifest ──────────────────────────────────────────────────────────────────
-typeset -a TARGETS=()                 # this OS's targets, in manifest order
+typeset -a TARGETS=()                 # this machine's targets, in manifest order
 typeset -A MODE=() SRC=()             # target → mode, absolute source
 typeset -A ROOTS=()                   # directories to scan for stale links
 bad=0
@@ -70,7 +74,7 @@ load_record() {
   if [[ -n "${MODE[$dst]:-}" ]]; then say "  ${RED}✖${RESET}  manifest: two records claim $dst"; bad=1; return 0; fi
   TARGETS+=("$dst"); MODE[$dst]="$mode"; SRC[$dst]="$src"
 }
-df_each load_record "$OS"
+df_each load_record "$OS" "$PROFILE"
 for t in "${TARGETS[@]}"; do
   p="${t:h}"
   while [[ "$p" != / && "$p" != "$HOME" ]]; do
@@ -80,9 +84,10 @@ for t in "${TARGETS[@]}"; do
 done
 (( bad )) && exit 2
 
-# Scan roots: the usual places plus the parent of every target of ANY OS's records.
+# Scan roots: the usual places plus the parent of every target of EVERY record. "desktop"
+# is the profile that leaves none out, so a server still finds the links of its desktop days.
 add_root() { ROOTS[${3:h}]=1; }
-df_each add_root linux; df_each add_root macos
+df_each add_root linux desktop; df_each add_root macos desktop
 typeset -a DEEP_ROOTS=( "$HOME/.config" "$HOME/Library/Application Support" "$HOME/Library/Preferences" )
 ROOTS[$HOME]=1; ROOTS[$HOME/.local/bin]=1
 for r in "${DEEP_ROOTS[@]}"; do ROOTS[$r]=1; done
@@ -191,9 +196,15 @@ if (( CHECK )); then
   say "  ${GREEN}Clean.${RESET}"; exit 0
 fi
 
-# ── state file: what is deployed after this run ───────────────────────────────
+# ── state files: what is deployed after this run, and for which profile ───────
 write_state() {
   local new dst
+  # The profile goes first: if the run dies between the two, the next one still knows what
+  # it is deploying.
+  if [[ ! -r "$PROFILE_FILE" || "$(<"$PROFILE_FILE")" != "$PROFILE" ]]; then
+    mkdir -p "$STATE_DIR"
+    print -r -- "$PROFILE" > "$PROFILE_FILE.tmp" && mv -f "$PROFILE_FILE.tmp" "$PROFILE_FILE"
+  fi
   new="# Written by dotfiles-distribute: what it deployed (mode, live path, source). Do not edit."$'\n'
   for dst in "${TARGETS[@]}"; do new+="${MODE[$dst]}"$'\t'"$dst"$'\t'"${SRC[$dst]}"$'\n'; done
   [[ -r "$STATE_FILE" && "$(<"$STATE_FILE")"$'\n' == "$new" ]] && return 0

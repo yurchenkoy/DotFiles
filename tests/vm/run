@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# tests/vm/run — bootstrap.sh in a real, fresh Ubuntu server, in a throwaway virtual machine.
+#
+#   tests/vm/run ubuntu          make the machine, run everything, remove the machine
+#   tests/vm/run ubuntu --keep   leave it running, to look around in it
+#
+# Needs Lima (brew install lima), the network and about 10 minutes. This is the one test
+# that installs real packages; tests/run covers the same steps with stand-ins.
+#
+# What keeps it away from this computer: no folder of it is mounted in the machine, no
+# port of the machine but SSH is forwarded (and that only to this computer), no SSH key or agent is handed over, and everything
+# Lima writes (settings, disk, the downloaded image) is in one new folder under /tmp that
+# is removed at the end. Your own Lima machines are in another folder and are not seen.
+#
+# It tests the last commit of this checkout, not what is on GitHub and not uncommitted
+# changes. So the clone step of bootstrap.sh is not covered here: it finds the checkout.
+set -euo pipefail
+
+usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; }
+KEEP=0; SYSTEM=""
+for a in "$@"; do
+  case "$a" in
+    ubuntu)    SYSTEM=ubuntu ;;
+    --keep)    KEEP=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "tests/vm/run: unknown argument: $a (only 'ubuntu' has a machine; try --help)" >&2; exit 2 ;;
+  esac
+done
+[ -n "$SYSTEM" ] || { usage >&2; exit 2; }
+for t in limactl git tar; do
+  command -v "$t" >/dev/null || { echo "tests/vm/run: $t not found (Lima: brew install lima)" >&2; exit 2; }
+done
+
+REPO="$(cd "$(dirname "$0")/../.." && pwd -P)"
+VM=u
+# /tmp and a one-letter name: Lima keeps sockets in here, and their paths may have
+# at most 104 characters.
+WORK="$(mktemp -d /tmp/dotfiles-vm.XXXXXX)"
+mkdir "$WORK/home" "$WORK/lima"
+# Its own HOME too: Lima keeps downloaded images in the home's cache folder.
+lima() { HOME="$WORK/home" LIMA_HOME="$WORK/lima" limactl --tty=false "$@"; }
+
+finish() {
+  rc=$?
+  trap - EXIT
+  if [ "$KEEP" = 1 ]; then
+    echo
+    echo "The machine is kept. Look around in it:"
+    echo "  HOME=$WORK/home LIMA_HOME=$WORK/lima limactl shell --workdir / $VM"
+    echo "Remove it:"
+    echo "  HOME=$WORK/home LIMA_HOME=$WORK/lima limactl delete --force $VM && rm -r $WORK"
+  else
+    lima delete --force "$VM" >/dev/null 2>&1 || true
+    rm -r "$WORK" || echo "could not remove $WORK" >&2
+  fi
+  [ "$rc" = 0 ] && echo "PASS  $SYSTEM" || echo "FAIL  $SYSTEM (exit $rc)"
+  exit "$rc"
+}
+trap finish EXIT
+trap 'exit 130' INT TERM
+
+step() { echo; echo "== $1"; }
+fail() { echo "FAIL: $1" >&2; exit 1; }
+inside() { lima shell --workdir / "$VM" bash -lc "$1" </dev/null; }
+
+cat > "$WORK/vm.yaml" <<'YAML'
+base:
+- template:_images/ubuntu-26.04
+cpus: 2
+memory: 4GiB
+disk: 20GiB
+mounts: []
+portForwards:
+- {guestIP: 0.0.0.0, guestIPMustBeZero: false, proto: any, ignore: true}
+ssh: {loadDotSSHPubKeys: false, forwardAgent: false}
+propagateProxyEnv: false
+containerd: {system: false, user: false}
+YAML
+
+step "a fresh Ubuntu server (downloads the image)"
+lima start --name="$VM" --timeout=10m "$WORK/vm.yaml"
+inside 'test "$(. /etc/os-release; echo "$ID")" = ubuntu' || fail "the machine is not Ubuntu"
+inside '! mount | grep -Eq "virtiofs|9p|sshfs|/Users/"' || fail "a folder of this computer is mounted in the machine"
+
+step "the last commit of this checkout goes in"
+# --no-local copies the objects instead of linking them; the origin would name a local path.
+git clone -q --no-local "$REPO" "$WORK/DotFiles"
+git -C "$WORK/DotFiles" remote remove origin
+# COPYFILE_DISABLE: without it the tar of a Mac adds a ._ file beside each one.
+COPYFILE_DISABLE=1 tar -C "$WORK" -cf "$WORK/repo.tar" DotFiles
+lima copy "$WORK/repo.tar" "$VM:/tmp/repo.tar"
+inside 'mkdir -p ~/Documents && tar -C ~/Documents -xf /tmp/repo.tar && rm /tmp/repo.tar'
+
+step "bootstrap.sh, first run"
+inside 'bash ~/Documents/DotFiles/bootstrap.sh --profile server --yes' || fail "the first run failed"
+
+step "bootstrap.sh, second run: nothing left to do"
+# Names only: the machine may install its own updates in between.
+inside 'dpkg-query -W -f "\${Package}\n" > /tmp/packages-first'
+inside 'bash ~/Documents/DotFiles/bootstrap.sh --profile server --yes' || fail "the second run failed"
+inside 'dpkg-query -W -f "\${Package}\n" | cmp - /tmp/packages-first' || fail "the second run changed the installed packages"
+
+step "what should be there"
+inside '~/Documents/DotFiles/setup.sh --check' || fail "setup.sh --check reports drift"
+inside 'test ! -e ~/.config/hypr && test ! -e ~/.config/waybar' || fail "desktop configs are linked on a server"
+inside 'test "$(getent passwd "$(id -un)" | cut -d: -f7)" = "$(command -v zsh)"' || fail "zsh is not the login shell"
+out="$(inside 'TERM=xterm-256color zsh -ic "for c in nvim starship eza fd fzf rg zoxide gh rex node; do whence \$c >/dev/null || echo missing: \$c; done" 2>&1')" || fail "an interactive zsh does not start: $out"
+[ -z "$out" ] || fail "an interactive zsh complains: $out"
+out="$(inside 'TERM=xterm-ghostty zsh -ic "print -r -- \$TERM \$HISTFILE" 2>/dev/null')"
+case "$out" in *"xterm-256color /"*.zsh_history*) ;; *) fail "a login from an unknown terminal: $out" ;; esac
+inside '~/.local/bin/nvim --headless "+lua if vim.fn.has(\"nvim-0.12\") == 0 then vim.cmd(\"cquit\") end" +qa' || fail "Neovim is older than 0.12 or does not start with the config"
+inside 'systemctl --user is-enabled rex.socket && loginctl show-user "$(id -un)" -p Linger | grep -q yes' || fail "the Rex server does not start at boot"
