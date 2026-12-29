@@ -37,6 +37,7 @@ cask "font-jetbrains-mono-nerd-font"
 cask "ghostty"
 cask "proton-pass"   # SSH agent for git commit signing
 cask "karabiner-elements"
+cask "libreoffice"
 cask "scroll-reverser"
 cask "spotify"
 cask "visual-studio-code"
