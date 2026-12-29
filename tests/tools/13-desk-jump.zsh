@@ -38,8 +38,9 @@ local function press(from, server)
   os.remove(dir .. "/desk.jumped")
   os.remove(vim.env.T .. "/far/desk.jumped")
   local ok, r = pcall(acts.plan_desk.run, { block_id = from, session_id = "session:" .. from:sub(7), server = server })
-  local jumped = io.open(dir .. "/desk.jumped") ~= nil
-  if server then jumped = tostring(jumped) .. ", there: " .. tostring(io.open(vim.env.T .. "/far/desk.jumped") ~= nil) end
+  local function told(d) local f = io.open(d .. "/desk.jumped"); return f and f:read("*l") or "-" end
+  local jumped = told(dir)
+  if server then jumped = jumped .. ", there: " .. told(vim.env.T .. "/far") end
   io.stdout:write(server and server .. " " or "", from, " -> ", tostring(r), " | ", table.concat(did, ", "), " | told the desk: ", tostring(jumped), "\n")
 end
 io.stdout:write("cmd+o: ", tostring(binds["cmd+o"]), "\n")
@@ -61,13 +62,13 @@ press("block:fardesk", "far")
 LUA
 OUT="$(cd "$T" && T="$T" CONF="$REPO/configs/rex/init.lua" NVIM_LOG_FILE="$T/nvim.log" "$NVIM_REAL" --clean -l "$T/jump.lua" 2>&1)"
 assert_eq "the jumps" "$OUT" "cmd+o: plan_desk
-block:x -> no plan desk is open |  | told the desk: false
-block:desk -> block:c1 | focus session:c1 block:c1, session.select session:c1 window:c1 | told the desk: true
-block:c1 -> block:desk | focus session:desk block:desk, session.select session:desk window:desk | told the desk: false
-block:x -> block:desk | focus session:desk block:desk, session.select session:desk window:desk | told the desk: false
-block:desk -> no Claude is selected on the plan desk |  | told the desk: false
-block:desk -> that Claude's pane is gone |  | told the desk: false
-far block:fardesk -> no plan desk is open |  | told the desk: false, there: false
-far block:fardesk -> block:farc | focus session:farc block:farc, client.perform client:far:session:fardesk session.select session:farc window:farc | told the desk: false, there: true
-far block:farc -> block:fardesk | focus session:fardesk block:fardesk, client.perform client:far:session:farc session.select session:fardesk window:fardesk | told the desk: false, there: false
-far block:fardesk -> the app did not switch (Rex settings, Remote Control on?): not accepting actions | focus session:farc block:farc | told the desk: false, there: false"
+block:x -> no plan desk is open |  | told the desk: -
+block:desk -> block:c1 | focus session:c1 block:c1, session.select session:c1 window:c1 | told the desk: block:c1
+block:c1 -> block:desk | focus session:desk block:desk, session.select session:desk window:desk | told the desk: block:desk
+block:x -> block:desk | focus session:desk block:desk, session.select session:desk window:desk | told the desk: block:desk
+block:desk -> no Claude is selected on the plan desk |  | told the desk: -
+block:desk -> that Claude's pane is gone |  | told the desk: -
+far block:fardesk -> no plan desk is open |  | told the desk: -, there: -
+far block:fardesk -> block:farc | focus session:farc block:farc, client.perform client:far:session:fardesk session.select session:farc window:farc | told the desk: -, there: block:farc
+far block:farc -> block:fardesk | focus session:fardesk block:fardesk, client.perform client:far:session:farc session.select session:fardesk window:fardesk | told the desk: -, there: block:fardesk
+far block:fardesk -> the app did not switch (Rex settings, Remote Control on?): not accepting actions | focus session:farc block:farc | told the desk: -, there: -"
