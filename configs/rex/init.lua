@@ -147,7 +147,8 @@ rex.bind("cmd+g", "claude_prompt") -- (elsewhere: Find Next)
 -- The plan desk and a Claude's own tab, one key both ways (⌘O, as Vim's Ctrl+O jumps back): on the desk, to the
 -- Claude selected there; anywhere else, back to the desk. The desk (plan-desk,
 -- lua/plan_desk/jump.lua) keeps <run folder>/desk.jump: its own block, then the selected
--- Claude's; desk.jumped, the block gone to, tells it to let go of that Claude's pane, so the tab
+-- Claude's; desk.jumped, the block gone to and the one the key was pressed in, tells it what has been
+-- looked at (unread sessions are read), and to let go of that Claude's pane, so the tab
 -- has its own size, and on the way back to show it again (Rex sends no focus event for that).
 -- Rex for Mac runs this action from the Mac it is pressed on. For a session on another host
 -- (ctx.server) that host does the work with its own copy of this action, so the network is
@@ -181,10 +182,10 @@ local function jump_find(ctx, dir)
   return { goal = goal, client = ctx.client_id, to = { session_id = at.session_id, window_id = at.window_id } }
 end
 
-local function jump_tell(dir, goal)
+local function jump_tell(dir, goal, from)
   local mark = io.open(dir .. "/desk.jumped", "w")
   if mark then
-    mark:write(goal, "\n")
+    mark:write(goal, "\n", from or "", "\n")
     mark:close()
   end
 end
@@ -220,13 +221,13 @@ rex.action({
     end
     local dir = claude_run_dir()
     if args.step == "tell" then
-      return jump_tell(dir, args.goal)
+      return jump_tell(dir, args.goal, ctx.block_id)
     end
     local jump = jump_find(ctx, dir)
     if args.step == "find" then
       return jump
     end
-    jump_tell(dir, jump.goal)
+    jump_tell(dir, jump.goal, ctx.block_id)
     rex.client.queue("session.select", jump.to)
     return jump.goal
   end,
