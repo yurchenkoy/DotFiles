@@ -148,17 +148,35 @@ rex.bind("cmd+g", "claude_prompt") -- (elsewhere: Find Next)
 -- Claude selected there; anywhere else, back to the desk. The desk (plan-desk,
 -- lua/plan_desk/jump.lua) keeps <run folder>/desk.jump: its own block, then the selected
 -- Claude's; desk.jumped tells it to let go of that Claude's pane, so the tab has its own size.
+-- Rex for Mac runs this action from the Mac it is pressed on. For a session on another host
+-- (ctx.server) the files are there: read and written by a command run in that session.
+local function desk_files(ctx, script, arg)
+  local r, err = rex.exec.session({ "sh", "-c", 'cd "/tmp/claude-draft-$(id -u)" 2>/dev/null && ' .. script, "sh", arg or "" }, { block = ctx.block_id })
+  if not r then
+    error(err, 0)
+  end
+  return r.ok and r.output or ""
+end
 rex.action({
   name = "plan_desk",
   title = "Plan Desk: Desk ↔ Claude",
   run = function(ctx)
-    local dir = claude_run_dir()
-    local file = io.open(dir .. "/desk.jump", "r")
-    if not file then
+    local dir = not ctx.server and claude_run_dir()
+    local text = ""
+    if ctx.server then
+      text = desk_files(ctx, "cat desk.jump 2>/dev/null")
+    else
+      local file = io.open(dir .. "/desk.jump", "r")
+      if file then
+        text = file:read("*a")
+        file:close()
+      end
+    end
+    local next_block = text:gmatch("block:[%w%-]+")
+    local desk, claude = next_block(), next_block()
+    if not desk then
       error("no plan desk is open", 0)
     end
-    local desk, claude = file:read("*l"), file:read("*l")
-    file:close()
     local there = ctx.block_id == desk
     local goal = there and claude or desk
     if not goal or goal == "" then
@@ -172,14 +190,17 @@ rex.action({
     if err then
       error(err, 0)
     end
-    if there then
+    if there and ctx.server then
+      desk_files(ctx, 'printf "%s\\n" "$1" > desk.jumped', goal)
+    elseif there then
       local mark = io.open(dir .. "/desk.jumped", "w")
       if mark then
         mark:write(goal, "\n")
         mark:close()
       end
     end
-    rex.client.queue("session.select", { session_id = block.session_id })
+    local info = rex.session.describe_block({ session_id = block.session_id, block_id = goal })
+    rex.client.queue("session.select", { session_id = block.session_id, window_id = info and info.block and info.block.window_id })
     return goal
   end,
 })
