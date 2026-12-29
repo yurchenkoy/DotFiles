@@ -150,74 +150,85 @@ rex.bind("cmd+g", "claude_prompt") -- (elsewhere: Find Next)
 -- Claude's; desk.jumped, the block gone to, tells it to let go of that Claude's pane, so the tab
 -- has its own size, and on the way back to show it again (Rex sends no focus event for that).
 -- Rex for Mac runs this action from the Mac it is pressed on. For a session on another host
--- (ctx.server) the files are there: read and written by a command run in that session.
-local function desk_files(ctx, script, arg)
-  local r, err = rex.exec.session({ "sh", "-c", 'cd "/tmp/claude-draft-$(id -u)" 2>/dev/null && ' .. script, "sh", arg or "" }, { block = ctx.block_id })
-  if not r then
+-- (ctx.server) that host does the work with its own copy of this action, so the network is
+-- crossed three times and not twenty: `find` (the file, the pane, the focus), then the switch,
+-- then `tell`. Both hosts need this file; the host with the desk is updated first.
+local function jump_find(ctx, dir)
+  local file = io.open(dir .. "/desk.jump", "r")
+  local text = file and file:read("*a") or ""
+  if file then
+    file:close()
+  end
+  local next_block = text:gmatch("block:[%w%-]+")
+  local desk, claude = next_block(), next_block()
+  if not desk then
+    error("no plan desk is open", 0)
+  end
+  local out = ctx.block_id == desk
+  local goal = desk
+  if out then
+    goal = claude or error("no Claude is selected on the plan desk", 0)
+  end
+  local found = rex.call("target.resolve", { kinds = { "block" }, queries = { goal } })
+  local at = found and found.results and found.results[1] and found.results[1].target
+  if not (at and at.session_id) then
+    error(out and "that Claude's pane is gone" or "the plan desk's pane is gone", 0)
+  end
+  local _, err = rex.session.focus_block({ session_id = at.session_id, block_id = goal })
+  if err then
     error(err, 0)
   end
-  return r.ok and r.output or ""
+  return { goal = goal, client = ctx.client_id, to = { session_id = at.session_id, window_id = at.window_id } }
 end
--- A queued session.select looks only on this Mac's own server (Rex 1.0.2), so for a session on
--- another host that host's server passes it to this app. The app has another ID there, which
--- attaching to the session it already shows returns. The app must have Remote Control on.
-local function select_there(ctx, args)
+
+local function jump_tell(dir, goal)
+  local mark = io.open(dir .. "/desk.jumped", "w")
+  if mark then
+    mark:write(goal, "\n")
+    mark:close()
+  end
+end
+
+-- A queued session.select looks only on this Mac's own server (Rex 1.0.2), so the other host's
+-- server passes it to this app, by the ID the app has there. The app must have Remote Control on.
+local function jump_far(ctx)
   local host = rex.server(ctx.server)
-  local me, err = host.call("session.attach", { session_id = ctx.session_id })
-  if me then
-    me, err = host.call("client.perform", { client_id = me.client_id, action = "session.select", args = args, timeout_ms = 5000 })
+  local function ask(args)
+    return host.call("client.action", { action = "plan_desk", session_id = ctx.session_id, block_id = ctx.block_id, args = args })
   end
-  if not me then
-    error("the app did not switch (Rex settings, Remote Control on?): " .. tostring(err), 0)
+  local reply, err = ask({ step = "find" })
+  local jump = reply and reply.result
+  if type(jump) ~= "table" then
+    error(err or "the other host has an older plan_desk action: update it there first", 0)
   end
+  local ok, why = host.call("client.perform", { client_id = jump.client, action = "session.select", args = jump.to, timeout_ms = 2000 })
+  -- (no answer in time: the app has the request and mostly did switch, so the desk is told)
+  if not ok and not tostring(why):find("did not answer", 1, true) then
+    error("the app did not switch (Rex settings, Remote Control on?): " .. tostring(why), 0)
+  end
+  ask({ step = "tell", goal = jump.goal })
+  return jump.goal
 end
+
 rex.action({
   name = "plan_desk",
   title = "Plan Desk: Desk ↔ Claude",
-  run = function(ctx)
-    local dir = not ctx.server and claude_run_dir()
-    local text = ""
+  args = { step = "string?", goal = "string?" },
+  run = function(ctx, args)
     if ctx.server then
-      text = desk_files(ctx, "cat desk.jump 2>/dev/null")
-    else
-      local file = io.open(dir .. "/desk.jump", "r")
-      if file then
-        text = file:read("*a")
-        file:close()
-      end
+      return jump_far(ctx)
     end
-    local next_block = text:gmatch("block:[%w%-]+")
-    local desk, claude = next_block(), next_block()
-    if not desk then
-      error("no plan desk is open", 0)
+    local dir = claude_run_dir()
+    if args.step == "tell" then
+      return jump_tell(dir, args.goal)
     end
-    local there = ctx.block_id == desk
-    local goal = there and claude or desk
-    if not goal or goal == "" then
-      error("no Claude is selected on the plan desk", 0)
+    local jump = jump_find(ctx, dir)
+    if args.step == "find" then
+      return jump
     end
-    local ok, block = pcall(rex.block, goal)
-    if not (ok and block and block.session_id) then
-      error(there and "that Claude's pane is gone" or "the plan desk's pane is gone", 0)
-    end
-    local _, err = rex.session.focus_block({ session_id = block.session_id, block_id = goal })
-    if err then
-      error(err, 0)
-    end
-    local info = rex.session.describe_block({ session_id = block.session_id, block_id = goal })
-    local to = { session_id = block.session_id, window_id = info and info.block and info.block.window_id }
-    if ctx.server then
-      select_there(ctx, to)
-      desk_files(ctx, 'printf "%s\\n" "$1" > desk.jumped', goal)
-      return goal
-    end
-    local mark = io.open(dir .. "/desk.jumped", "w")
-    if mark then
-      mark:write(goal, "\n")
-      mark:close()
-    end
-    rex.client.queue("session.select", to)
-    return goal
+    jump_tell(dir, jump.goal)
+    rex.client.queue("session.select", jump.to)
+    return jump.goal
   end,
 })
 rex.bind("cmd+o", "plan_desk")

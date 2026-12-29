@@ -35,7 +35,16 @@ print ""
 # One subshell per case: a failed assertion exits it, and nothing leaks between cases.
 # (`fail` exits 1. Reaching the end of the file is a pass, whatever the status of
 # its last command; a file that does not even parse is caught first.)
-run_case() { zsh -n "$1" || exit 1; CASE="$2"; source "$TESTS/lib.zsh"; source "$1"; exit 0; }
+# An assert_* that is not defined (its library not sourced) fails the case at its end.
+run_case() {
+  zsh -n "$1" || exit 1
+  CASE="$2"; MISSING="$SANDBOX/.missing-$2"
+  source "$TESTS/lib.zsh"
+  command_not_found_handler() { [[ "$1" == assert_* ]] && print -r -- "$1" >> "$MISSING"; print -u2 -r -- "zsh: command not found: $1"; return 127 }
+  source "$1"
+  [[ ! -s "$MISSING" ]] || { print -r -- "    FAIL: not defined: $(sort -u "$MISSING" | tr '\n' ' ')"; exit 1; }
+  exit 0
+}
 
 files=(); names=()
 for file in "$TESTS"/deploy/*.zsh(N) "$TESTS"/waybar/*.zsh(N) "$TESTS"/tools/*.zsh(N); do
