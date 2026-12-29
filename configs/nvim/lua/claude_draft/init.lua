@@ -141,8 +141,29 @@ local function to_clipboard(s)
   vim.fn.setreg("+", s)
 end
 
--- Paste s into Claude's prompt box, and with submit press Enter after it. Refused
--- while Claude asks a question (the paste would land in the question).
+-- Claude shows a paste of more than 3 lines or 800 characters as "[Pasted text #N]",
+-- with no setting against it (2.1.358). So text to go on editing there goes in as many
+-- small pastes: one per line, a long line in pieces of PIECE characters.
+local PIECE = 400
+
+---@return string[]
+local function pieces(s)
+  local out = {}
+  local all = vim.split(s, "\n", { plain = true })
+  for i, line in ipairs(all) do
+    if i < #all then
+      line = line .. "\n"
+    end
+    for at = 0, vim.fn.strchars(line) - 1, PIECE do
+      out[#out + 1] = vim.fn.strcharpart(line, at, PIECE)
+    end
+  end
+  return out
+end
+
+-- Paste s into Claude's prompt box: in pieces, so that it stays readable there, or with
+-- submit as one paste and Enter after it. Refused while Claude asks a question (the
+-- paste would land in the question).
 ---@return boolean ok, string? why "gone" or "asking"
 local function paste(s, submit)
   local state, err = M.claude_state()
@@ -152,7 +173,11 @@ local function paste(s, submit)
     return false, "asking"
   end
   -- A paste ends with an escape sequence, so none can be part of it.
-  local r = rex({ "send", "-s", M.pane, "-b", M.pane }, "\27[200~" .. s:gsub("\27", "") .. "\27[201~")
+  s = s:gsub("\27", "")
+  local pastes = vim.tbl_map(function(piece)
+    return "\27[200~" .. piece .. "\27[201~"
+  end, submit and { s } or pieces(s))
+  local r = rex({ "send", "-s", M.pane, "-b", M.pane }, table.concat(pastes))
   if r.code ~= 0 then
     notify("Could not paste into Claude: " .. vim.trim(r.stderr or ""), vim.log.levels.ERROR)
     return false

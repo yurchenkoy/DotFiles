@@ -4,7 +4,8 @@
 # empty or "view"), the prompt with CLAUDE_DRAFT_CTRL_G=prompt, and the prompt after ⌘G
 # (its want-prompt marker); ⌘G brings back a Claude whose view's Neovim went; every rex
 # call that names a pane names it as the session too (-s), as Rex finds a pane of another
-# session only then; and Ctrl+G inside Claude's Neovim, in a headless Neovim.
+# session only then; Ctrl+G inside Claude's Neovim, and how the prompt goes back into
+# Claude's box, both in a headless Neovim.
 source "$TESTS/lib-tools.zsh"
 # The case folder as tools_case makes it, with only the tools this script uses (also on
 # macOS, which has no flock or setsid).
@@ -193,3 +194,45 @@ prompt prompt prompt_key prompt_key prompt_key focus_prompt
 prompt hidden prompt_key prompt_key prompt_key focus_prompt"
 grep -q 'M.ctrl_g_key("conversation")' "$REPO/configs/nvim/lua/claude_draft/view.lua" \
   || fail "the conversation's Ctrl+G (view.lua) does not go through M.ctrl_g_key"
+
+# 11. The prompt back into Claude's box (close_prompt) goes as many small pastes, which
+#     Claude shows as text and not as "[Pasted text #N]" (its limits: 3 lines, 800
+#     characters); joined they are the text. Sent as a message (:w): one paste, then
+#     Enter. vim.system is recorded, not run.
+cat > "$T/paste.lua" <<'LUA'
+local M = dofile(vim.env.CD_LUA)
+local sent, keys
+vim.system = function(cmd, opts)
+  local line = table.concat(cmd, " ")
+  if line:match("^rex send %-s") then
+    sent = opts.stdin
+  elseif line:match("^rex send%-key") then
+    keys = cmd[#cmd]
+  end
+  local out = line:match("program_status") and '{"records":[{"state":"idle","app":"claude-code"}]}' or "{}"
+  return { wait = function() return { code = 0, stdout = out, stderr = "" } end }
+end
+M.pane, M.mode, M.buf = "block:claude1", "prompt", vim.api.nvim_get_current_buf()
+M.claude_pid = 1 -- (without a Claude, hiding ends this Neovim)
+local want = "one\n\n    indented é\n" .. ("wörd ye "):rep(160) .. "end\nfive\nesc\27[201~ape\nlast"
+local clean = want:gsub("\27", "")
+local function run(what)
+  sent, keys = nil, "none"
+  vim.api.nvim_buf_set_lines(M.buf, 0, -1, false, vim.split(want, "\n"))
+  what()
+  local n, small, joined = 0, true, {}
+  for piece in sent:gmatch("\27%[200~(.-)\27%[201~") do
+    n = n + 1
+    small = small and vim.fn.strchars(piece) <= 800 and not piece:find("\n.")
+    joined[n] = piece
+  end
+  return ("%s small=%s same=%s key=%s"):format(n == 1 and "one" or "many", tostring(small), tostring(table.concat(joined) == clean), keys)
+end
+local back = run(function() pcall(M.close_prompt, "keep") end) -- (its hiding needs Rex)
+io.stdout:write(back .. "\n" .. run(M.send) .. "\n")
+vim.cmd("qa!")
+LUA
+OUT="$(cd "$T" && CD_LUA="$REPO/configs/nvim/lua/claude_draft/init.lua" NVIM_LOG_FILE="$T/nvim.log" \
+  "$NVIM_REAL" --headless --clean -c "luafile $T/paste.lua" 2>&1)"
+assert_eq "the prompt into Claude's box, and as a message" "$OUT" "many small=true same=true key=none
+one small=false same=true key=enter"
