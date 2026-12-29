@@ -147,7 +147,8 @@ rex.bind("cmd+g", "claude_prompt") -- (elsewhere: Find Next)
 -- The plan desk and a Claude's own tab, one key both ways (⌘O, as Vim's Ctrl+O jumps back): on the desk, to the
 -- Claude selected there; anywhere else, back to the desk. The desk (plan-desk,
 -- lua/plan_desk/jump.lua) keeps <run folder>/desk.jump: its own block, then the selected
--- Claude's; desk.jumped tells it to let go of that Claude's pane, so the tab has its own size.
+-- Claude's; desk.jumped, the block gone to, tells it to let go of that Claude's pane, so the tab
+-- has its own size, and on the way back to show it again (Rex sends no focus event for that).
 -- Rex for Mac runs this action from the Mac it is pressed on. For a session on another host
 -- (ctx.server) the files are there: read and written by a command run in that session.
 local function desk_files(ctx, script, arg)
@@ -207,17 +208,13 @@ rex.action({
     local to = { session_id = block.session_id, window_id = info and info.block and info.block.window_id }
     if ctx.server then
       select_there(ctx, to)
-      if there then
-        desk_files(ctx, 'printf "%s\\n" "$1" > desk.jumped', goal)
-      end
+      desk_files(ctx, 'printf "%s\\n" "$1" > desk.jumped', goal)
       return goal
     end
-    if there then
-      local mark = io.open(dir .. "/desk.jumped", "w")
-      if mark then
-        mark:write(goal, "\n")
-        mark:close()
-      end
+    local mark = io.open(dir .. "/desk.jumped", "w")
+    if mark then
+      mark:write(goal, "\n")
+      mark:close()
     end
     rex.client.queue("session.select", to)
     return goal
