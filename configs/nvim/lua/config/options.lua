@@ -12,11 +12,12 @@ vim.filetype.add({
 vim.g.c_syntax_for_h = true
 
 -- Claude's conversation view (Ctrl+G in Claude, lua/claude_draft/): does it open with
--- the prompt beside it? "wide": when the view has at least 160 columns (Claude's pane
--- and its prompt pane together), else the view alone; true: always; false: never. Either way
--- ⌘G shows or hides the prompt there, and a prompt that already holds text (Claude's
--- box had some) is always shown.
-vim.g.claude_view_prompt = "wide"
+-- the prompt? true: always, right of it when the view has at least 160 columns (Claude's
+-- pane and its prompt pane together), below it otherwise; "wide": only with that room,
+-- else the view alone; false: never. Either way ⌘G shows or hides the prompt there, and a
+-- prompt that already holds text (Claude's box had some) is always shown. The plan desk's
+-- view goes by it too.
+vim.g.claude_view_prompt = true
 
 -- Tie all on-save file fixes to LazyVim's autoformat toggle (<leader>uf / <leader>uF).
 -- When autoformat is off, files are written back with the same line endings and
